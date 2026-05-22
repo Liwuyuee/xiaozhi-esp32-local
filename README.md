@@ -1,4 +1,4 @@
-# xiaozhi-esp32-local — 离线语音命令识别扩展
+# xiaozhi-esp32-local — 离线语音命令声纹识别扩展
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-v5.5-blue)](https://github.com/espressif/esp-idf)
