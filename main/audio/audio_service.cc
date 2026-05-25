@@ -230,7 +230,8 @@ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, in
 void AudioService::AudioInputTask() {
     while (true) {
         EventBits_t bits = xEventGroupWaitBits(event_group_, AS_EVENT_AUDIO_TESTING_RUNNING |
-            AS_EVENT_WAKE_WORD_RUNNING | AS_EVENT_AUDIO_PROCESSOR_RUNNING,
+            AS_EVENT_WAKE_WORD_RUNNING | AS_EVENT_AUDIO_PROCESSOR_RUNNING |
+            AS_EVENT_LOCAL_ASR_RUNNING,
             pdFALSE, pdFALSE, portMAX_DELAY);
 
         if (service_stopped_) {
@@ -275,6 +276,16 @@ void AudioService::AudioInputTask() {
                 }
                 if (bits & AS_EVENT_AUDIO_PROCESSOR_RUNNING) {
                     audio_processor_->Feed(std::move(data));
+                }
+                if ((bits & AS_EVENT_LOCAL_ASR_RUNNING) && on_local_asr_data_) {
+                    if (codec_->input_channels() == 2) {
+                        auto mono = std::vector<int16_t>(data.size() / 2);
+                        for (size_t i = 0, j = 0; i < mono.size(); ++i, j += 2)
+                            mono[i] = data[j];
+                        on_local_asr_data_(std::move(mono));
+                    } else {
+                        on_local_asr_data_(std::vector<int16_t>(data));
+                    }
                 }
                 continue;
             }
@@ -600,6 +611,15 @@ void AudioService::EnableVoiceProcessing(bool enable) {
     } else {
         audio_processor_->Stop();
         xEventGroupClearBits(event_group_, AS_EVENT_AUDIO_PROCESSOR_RUNNING);
+    }
+}
+
+void AudioService::EnableLocalAsr(bool enable) {
+    ESP_LOGI(TAG, "%s local ASR", enable ? "Enabling" : "Disabling");
+    if (enable) {
+        xEventGroupSetBits(event_group_, AS_EVENT_LOCAL_ASR_RUNNING);
+    } else {
+        xEventGroupClearBits(event_group_, AS_EVENT_LOCAL_ASR_RUNNING);
     }
 }
 

@@ -12,6 +12,8 @@ enum DeviceState {
     kDeviceStateUpgrading,
     kDeviceStateActivating,
     kDeviceStateAudioTesting,
+    kDeviceStateOfflineListening,
+    kDeviceStateOfflineProcessing,
     kDeviceStateFatalError
 };
 
