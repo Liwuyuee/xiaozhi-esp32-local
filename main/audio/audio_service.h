@@ -83,6 +83,10 @@ struct AudioServiceCallbacks {
     // Fired when the decode/playback queues and their in-flight work are drained.
     std::function<void(void)> on_playback_drained;
     std::function<void(uint32_t playback_id, uint32_t media_position_ms)> on_playback_progress;
+    // Fired when an offline (MultiNet) command is recognized. Only active while
+    // command mode is enabled, see AudioService::SetCommandMode.
+    std::function<void(const std::string& command, const std::string& text, const std::string& action)> on_command_detected;
+    std::function<void(void)> on_command_timeout;
 };
 
 
@@ -131,6 +135,7 @@ public:
     void EnableVoiceProcessing(bool enable);
     void EnableAudioTesting(bool enable);
     void EnableDeviceAec(bool enable);
+    void SetCommandMode(bool enable);
 
     void SetCallbacks(AudioServiceCallbacks& callbacks);
 

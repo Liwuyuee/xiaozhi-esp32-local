@@ -41,6 +41,9 @@ public:
     void OnWakeWordDetected(std::function<void(const std::string& wake_word)> callback) override;
     void OnOutput(std::function<void(std::vector<int16_t>&& data)> callback) override;
     void OnVadStateChange(std::function<void(bool speaking)> callback) override;
+    void SetCommandMode(bool enable) override;
+    void OnCommandDetected(std::function<void(const std::string& command, const std::string& text, const std::string& action)> callback) override;
+    void OnCommandTimeout(std::function<void()> callback) override;
 
     void EncodeWakeWordData() override;
     bool GetWakeWordOpus(std::vector<uint8_t>& opus) override;
@@ -88,6 +91,8 @@ private:
     std::function<void(const std::string&)> wake_word_detected_callback_;
     std::function<void(std::vector<int16_t>&&)> output_callback_;
     std::function<void(bool)> vad_state_change_callback_;
+    std::function<void(const std::string&, const std::string&, const std::string&)> command_detected_callback_;
+    std::function<void()> command_timeout_callback_;
 
     TaskHandle_t wake_word_encode_task_ = nullptr;
     StaticTask_t* wake_word_encode_task_buffer_ = nullptr;

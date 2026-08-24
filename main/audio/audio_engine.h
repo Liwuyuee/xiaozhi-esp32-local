@@ -32,6 +32,12 @@ public:
     virtual void OnOutput(std::function<void(std::vector<int16_t>&& data)> callback) = 0;
     virtual void OnVadStateChange(std::function<void(bool speaking)> callback) = 0;
 
+    // Offline command recognition. Only the AFE engine (MultiNet) supports these;
+    // default no-op keeps other engines compiling unchanged.
+    virtual void SetCommandMode(bool enable) {}
+    virtual void OnCommandDetected(std::function<void(const std::string& command, const std::string& text, const std::string& action)> callback) {}
+    virtual void OnCommandTimeout(std::function<void()> callback) {}
+
     virtual void EncodeWakeWordData() = 0;
     virtual bool GetWakeWordOpus(std::vector<uint8_t>& opus) = 0;
     virtual const std::string& GetLastDetectedWakeWord() const = 0;

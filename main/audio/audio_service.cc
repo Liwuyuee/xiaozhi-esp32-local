@@ -105,6 +105,16 @@ void AudioService::Initialize(AudioCodec* codec) {
             callbacks_.on_wake_word_detected(wake_word);
         }
     });
+    audio_engine_->OnCommandDetected([this](const std::string& command, const std::string& text, const std::string& action) {
+        if (callbacks_.on_command_detected) {
+            callbacks_.on_command_detected(command, text, action);
+        }
+    });
+    audio_engine_->OnCommandTimeout([this]() {
+        if (callbacks_.on_command_timeout) {
+            callbacks_.on_command_timeout();
+        }
+    });
 
     esp_timer_create_args_t audio_power_timer_args = {
         .callback = [](void* arg) {
@@ -738,6 +748,12 @@ void AudioService::EnableDeviceAec(bool enable) {
 
 void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) {
     callbacks_ = callbacks;
+}
+
+void AudioService::SetCommandMode(bool enable) {
+    if (audio_engine_ != nullptr) {
+        audio_engine_->SetCommandMode(enable);
+    }
 }
 
 void AudioService::PlaySound(const std::string_view& ogg) {

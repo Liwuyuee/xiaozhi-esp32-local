@@ -84,6 +84,16 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms, srmode
                 wake_word_detected_callback_(wake_word);
             }
         });
+        custom_wake_word_->OnCommandDetected([this](const std::string& command, const std::string& text, const std::string& action) {
+            if (command_detected_callback_) {
+                command_detected_callback_(command, text, action);
+            }
+        });
+        custom_wake_word_->OnCommandTimeout([this]() {
+            if (command_timeout_callback_) {
+                command_timeout_callback_();
+            }
+        });
         if (!custom_wake_word_->Initialize(codec_, models_)) {
             ESP_LOGE(TAG, "Failed to initialize MultiNet wake-word detector");
             custom_wake_word_.reset();
@@ -277,6 +287,20 @@ void AfeAudioEngine::OnOutput(std::function<void(std::vector<int16_t>&& data)> c
 
 void AfeAudioEngine::OnVadStateChange(std::function<void(bool speaking)> callback) {
     vad_state_change_callback_ = std::move(callback);
+}
+
+void AfeAudioEngine::SetCommandMode(bool enable) {
+    if (custom_wake_word_ != nullptr) {
+        custom_wake_word_->SetCommandMode(enable);
+    }
+}
+
+void AfeAudioEngine::OnCommandDetected(std::function<void(const std::string&, const std::string&, const std::string&)> callback) {
+    command_detected_callback_ = std::move(callback);
+}
+
+void AfeAudioEngine::OnCommandTimeout(std::function<void()> callback) {
+    command_timeout_callback_ = std::move(callback);
 }
 
 void AfeAudioEngine::UpdateActiveState() {

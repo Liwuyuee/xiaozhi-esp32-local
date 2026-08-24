@@ -29,6 +29,9 @@ public:
     void Feed(const std::vector<int16_t>& data);
     void FeedMono(const int16_t* data, size_t samples);
     void OnWakeWordDetected(std::function<void(const std::string& wake_word)> callback);
+    void OnCommandDetected(std::function<void(const std::string& command, const std::string& text, const std::string& action)> callback);
+    void OnCommandTimeout(std::function<void()> callback);
+    void SetCommandMode(bool enable);
     void Start();
     void Stop();
     size_t GetFeedSize();
@@ -55,9 +58,15 @@ private:
     std::deque<Command> commands_;
  
     std::function<void(const std::string& wake_word)> wake_word_detected_callback_;
+    std::function<void(const std::string&, const std::string&, const std::string&)> command_detected_callback_;
+    std::function<void()> timeout_callback_;
     AudioCodec* codec_ = nullptr;
     std::string last_detected_wake_word_;
     std::atomic<bool> running_ = false;
+    // When true, recognized non-wake commands fire command_detected_callback_
+    // and a detection timeout fires timeout_callback_ (used in offline mode).
+    bool command_mode_ = false;
+    bool timeout_fired_ = false;
     std::vector<int16_t> input_buffer_;
     std::mutex input_buffer_mutex_;
 

@@ -139,6 +139,19 @@ void CustomWakeWord::OnWakeWordDetected(std::function<void(const std::string& wa
     wake_word_detected_callback_ = callback;
 }
 
+void CustomWakeWord::OnCommandDetected(std::function<void(const std::string&, const std::string&, const std::string&)> callback) {
+    command_detected_callback_ = callback;
+}
+
+void CustomWakeWord::OnCommandTimeout(std::function<void()> callback) {
+    timeout_callback_ = callback;
+}
+
+void CustomWakeWord::SetCommandMode(bool enable) {
+    command_mode_ = enable;
+    timeout_fired_ = false;
+}
+
 void CustomWakeWord::Start() {
     running_ = true;
 }
@@ -189,23 +202,31 @@ void CustomWakeWord::FeedSamples(const int16_t* data, size_t samples, bool mono)
         if (mn_state == ESP_MN_STATE_DETECTED) {
             esp_mn_results_t *mn_result = multinet_->get_results(multinet_model_data_);
             for (int i = 0; i < mn_result->num && running_; i++) {
-                ESP_LOGI(TAG, "Custom wake word detected: command_id=%d, string=%s, prob=%f", 
+                ESP_LOGI(TAG, "Custom wake word detected: command_id=%d, string=%s, prob=%f",
                         mn_result->command_id[i], mn_result->string, mn_result->prob[i]);
                 auto& command = commands_[mn_result->command_id[i] - 1];
                 if (command.action == "wake") {
                     last_detected_wake_word_ = command.text;
                     running_ = false;
                     input_buffer_.clear();
-                    
+
                     if (wake_word_detected_callback_) {
                         wake_word_detected_callback_(last_detected_wake_word_);
                     }
+                } else if (command_mode_ && command_detected_callback_) {
+                    command_detected_callback_(command.command, command.text, command.action);
+                    running_ = false;
+                    input_buffer_.clear();
                 }
             }
             multinet_->clean(multinet_model_data_);
         } else if (mn_state == ESP_MN_STATE_TIMEOUT) {
             ESP_LOGD(TAG, "Command word detection timeout, cleaning state");
             multinet_->clean(multinet_model_data_);
+            if (command_mode_ && !timeout_fired_ && timeout_callback_) {
+                timeout_fired_ = true;
+                timeout_callback_();
+            }
         }
         
         if (!running_) {
