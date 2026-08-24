@@ -14,8 +14,10 @@
 #include <driver/gpio.h>
 #include <esp_log.h>
 #include <arpa/inet.h>
+#include <algorithm>
 #include <cJSON.h>
 #include <cstring>
+#include <ctime>
 #include <limits>
 
 #define TAG "Application"
@@ -87,6 +89,15 @@ void Application::Initialize() {
     };
     callbacks.on_playback_progress = [this](uint32_t playback_id, uint32_t media_position_ms) {
         notify_player_.OnPlaybackProgress(playback_id, media_position_ms);
+    };
+    callbacks.on_command_detected = [this](const std::string& command, const std::string& text, const std::string& action) {
+        last_offline_command_ = command;
+        last_offline_text_ = text;
+        last_offline_action_ = action;
+        xEventGroupSetBits(event_group_, MAIN_EVENT_OFFLINE_COMMAND);
+    };
+    callbacks.on_command_timeout = [this]() {
+        xEventGroupSetBits(event_group_, MAIN_EVENT_OFFLINE_TIMEOUT);
     };
     audio_service_.SetCallbacks(callbacks);
 
@@ -179,7 +190,8 @@ void Application::Run() {
         MAIN_EVENT_VAD_CHANGE | MAIN_EVENT_CLOCK_TICK | MAIN_EVENT_ERROR |
         MAIN_EVENT_NETWORK_CONNECTED | MAIN_EVENT_NETWORK_DISCONNECTED | MAIN_EVENT_TOGGLE_CHAT |
         MAIN_EVENT_START_LISTENING | MAIN_EVENT_STOP_LISTENING | MAIN_EVENT_ACTIVATION_DONE |
-        MAIN_EVENT_STATE_CHANGED | MAIN_EVENT_PLAYBACK_DRAINED;
+        MAIN_EVENT_STATE_CHANGED | MAIN_EVENT_PLAYBACK_DRAINED |
+        MAIN_EVENT_OFFLINE_COMMAND | MAIN_EVENT_OFFLINE_TIMEOUT;
 
     while (true) {
         auto bits = xEventGroupWaitBits(event_group_, ALL_EVENTS, pdTRUE, pdFALSE, portMAX_DELAY);
@@ -250,6 +262,22 @@ void Application::Run() {
 
         if (bits & MAIN_EVENT_WAKE_WORD_DETECTED) {
             HandleWakeWordDetectedEvent();
+        }
+
+        if (bits & MAIN_EVENT_OFFLINE_COMMAND) {
+            if (offline_mode_) {
+                ExecuteOfflineCommand(last_offline_command_, last_offline_text_, last_offline_action_);
+            }
+        }
+
+        if (bits & MAIN_EVENT_OFFLINE_TIMEOUT) {
+            if (offline_mode_) {
+                auto display = Board::GetInstance().GetDisplay();
+                display->SetChatMessage("assistant", "未识别到指令");
+                audio_service_.PlaySound(Lang::Sounds::OGG_EXCLAMATION);
+                vTaskDelay(pdMS_TO_TICKS(1500));
+                ExitOfflineMode();
+            }
         }
 
         if (bits & MAIN_EVENT_VAD_CHANGE) {
@@ -892,6 +920,11 @@ void Application::HandleWakeWordDetectedEvent() {
     } else if (state == kDeviceStateNotifying) {
         StopNotification();
         BeginWakeWordInvoke(wake_word);
+    } else if (state == kDeviceStateOfflineListening) {
+        // Wake word detected again during offline listening: re-arm the
+        // recognizer to keep accepting offline commands.
+        audio_service_.EnableWakeWordDetection(true);
+        audio_service_.SetCommandMode(true);
     } else if (state == kDeviceStateSpeaking || state == kDeviceStateListening) {
         AbortSpeaking(kAbortReasonWakeWordDetected);
         // Clear send queue to avoid sending residues to server
@@ -951,10 +984,15 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
 
     if (!protocol_->IsAudioChannelOpened()) {
         if (!protocol_->OpenAudioChannel()) {
+#if CONFIG_LOCAL_ASR_ENABLE
+            // Cloud connection failed → fall back to offline command recognition
+            EnterOfflineMode();
+#else
             // Return to idle so the device is not stuck in the connecting
             // state (not every failure path reports a network error), and
             // wake word detection is re-enabled by the idle state handler.
             SetDeviceState(kDeviceStateIdle);
+#endif
             return;
         }
     }
@@ -974,6 +1012,79 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
     play_popup_on_listening_ = true;
     SetListeningMode(GetDefaultListeningMode());
 #endif
+}
+
+void Application::EnterOfflineMode() {
+    ESP_LOGI(TAG, "Entering offline command mode");
+    offline_mode_ = true;
+    if (!SetDeviceState(kDeviceStateOfflineListening)) {
+        // Transition rejected (shouldn't happen from Connecting); fall back to idle.
+        offline_mode_ = false;
+        SetDeviceState(kDeviceStateIdle);
+        return;
+    }
+    // The OfflineListening state handler re-enables wake word detection and
+    // command mode so the MultiNet recognizer keeps receiving audio.
+}
+
+void Application::ExitOfflineMode() {
+    ESP_LOGI(TAG, "Exiting offline command mode");
+    offline_mode_ = false;
+    audio_service_.SetCommandMode(false);
+    SetDeviceState(kDeviceStateIdle);
+}
+
+void Application::ExecuteOfflineCommand(const std::string& command, const std::string& text, const std::string& action) {
+    ESP_LOGI(TAG, "Executing offline command: %s (action=%s)", command.c_str(), action.c_str());
+
+    auto display = Board::GetInstance().GetDisplay();
+    display->SetChatMessage("user", text.c_str());
+
+    std::string response;
+    if (action == "turn_on_light") {
+        response = "已打开灯";
+    } else if (action == "turn_off_light") {
+        response = "已关闭灯";
+    } else if (action == "turn_on_fan") {
+        response = "已打开风扇";
+    } else if (action == "turn_off_fan") {
+        response = "已关闭风扇";
+    } else if (action == "pause") {
+        AbortSpeaking(kAbortReasonNone);
+        response = "已暂停";
+    } else if (action == "resume") {
+        response = "已继续";
+    } else if (action == "louder") {
+        auto* codec = Board::GetInstance().GetAudioCodec();
+        if (codec != nullptr) {
+            codec->SetOutputVolume(std::min(100, codec->output_volume() + 10));
+        }
+        response = "已调大音量";
+    } else if (action == "quieter") {
+        auto* codec = Board::GetInstance().GetAudioCodec();
+        if (codec != nullptr) {
+            codec->SetOutputVolume(std::max(0, codec->output_volume() - 10));
+        }
+        response = "已调小音量";
+    } else if (action == "current_time") {
+        time_t now = time(nullptr);
+        struct tm timeinfo;
+        localtime_r(&now, &timeinfo);
+        char time_str[32];
+        strftime(time_str, sizeof(time_str), "%H:%M", &timeinfo);
+        response = "现在时间 " + std::string(time_str);
+    } else if (action == "shutdown") {
+        response = "设备关闭";
+    } else {
+        response = "离线模式暂不支持此命令";
+    }
+
+    display->SetChatMessage("assistant", response.c_str());
+    audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);
+
+    // Give the response a moment to be visible before returning to idle.
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    ExitOfflineMode();
 }
 
 void Application::HandleStateChangedEvent() {
@@ -1039,6 +1150,14 @@ void Application::HandleStateChangedEvent() {
         case kDeviceStateWifiConfiguring:
             audio_service_.EnableVoiceProcessing(false);
             audio_service_.EnableWakeWordDetection(false);
+            break;
+        case kDeviceStateOfflineListening:
+            display->SetStatus("Offline");
+            display->SetEmotion("neutral");
+            // Keep feeding the MultiNet recognizer and accept offline commands.
+            audio_service_.EnableVoiceProcessing(false);
+            audio_service_.EnableWakeWordDetection(true);
+            audio_service_.SetCommandMode(true);
             break;
         default:
             // Do nothing

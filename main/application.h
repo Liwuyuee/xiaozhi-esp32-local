@@ -36,6 +36,8 @@
 #define MAIN_EVENT_STOP_LISTENING       (1 << 11)
 #define MAIN_EVENT_STATE_CHANGED        (1 << 12)
 #define MAIN_EVENT_PLAYBACK_DRAINED     (1 << 13)
+#define MAIN_EVENT_OFFLINE_COMMAND      (1 << 14)
+#define MAIN_EVENT_OFFLINE_TIMEOUT      (1 << 15)
 
 
 enum AecMode {
@@ -154,6 +156,11 @@ private:
     int clock_ticks_ = 0;
     TaskHandle_t activation_task_handle_ = nullptr;
 
+    bool offline_mode_ = false;
+    std::string last_offline_command_;
+    std::string last_offline_text_;
+    std::string last_offline_action_;
+
 
     // Event handlers
     void HandleStateChangedEvent();
@@ -167,6 +174,9 @@ private:
     void ContinueOpenAudioChannel(ListeningMode mode);
     void BeginWakeWordInvoke(const std::string& wake_word);
     void ContinueWakeWordInvoke(const std::string& wake_word);
+    void EnterOfflineMode();
+    void ExitOfflineMode();
+    void ExecuteOfflineCommand(const std::string& command, const std::string& text, const std::string& action);
     void StartListeningAudio();
     void ConfigureWakeWordForListening();
     void StartNotification(std::string audio_url, std::vector<NotifySubtitle> subtitles);

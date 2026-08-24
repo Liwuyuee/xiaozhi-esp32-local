@@ -18,6 +18,7 @@ static const char* const STATE_STRINGS[] = {
     "upgrading",
     "activating",
     "audio_testing",
+    "offline_listening",
     "fatal_error",
     "invalid_state"
 };
@@ -82,7 +83,12 @@ bool DeviceStateMachine::IsValidTransition(DeviceState from, DeviceState to) con
         case kDeviceStateConnecting:
             // Can go to idle (failed) or listening (success)
             return to == kDeviceStateIdle ||
-                   to == kDeviceStateListening;
+                   to == kDeviceStateListening ||
+                   to == kDeviceStateOfflineListening;
+
+        case kDeviceStateOfflineListening:
+            // Offline command mode only exits back to idle
+            return to == kDeviceStateIdle;
 
         case kDeviceStateListening:
             // Can go to speaking or idle
