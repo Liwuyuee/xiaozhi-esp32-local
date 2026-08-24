@@ -1219,6 +1219,11 @@ function(build_default_assets_bin)
         "${PROJECT_DIR}/scripts/build_default_assets.py"
     )
 
+    # Rebuild assets when the offline commands file changes
+    if(EXISTS "${PROJECT_DIR}/main/offline_commands.json")
+        list(APPEND DEFAULT_ASSETS_DEPENDENCIES "${PROJECT_DIR}/main/offline_commands.json")
+    endif()
+
     # Prepare arguments for build script
     set(BUILD_ARGS
         "--sdkconfig" "${SDKCONFIG}"

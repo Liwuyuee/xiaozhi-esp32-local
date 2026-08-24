@@ -1,0 +1,12 @@
+[
+    { "command": "da kai deng",       "text": "打开灯",   "action": "turn_on_light" },
+    { "command": "guan bi deng",      "text": "关闭灯",   "action": "turn_off_light" },
+    { "command": "da kai feng shang", "text": "打开风扇", "action": "turn_on_fan" },
+    { "command": "guan bi feng shang","text": "关闭风扇", "action": "turn_off_fan" },
+    { "command": "zhan ting",         "text": "暂停",     "action": "pause" },
+    { "command": "ji xu",             "text": "继续",     "action": "resume" },
+    { "command": "da sheng dian",     "text": "大点声",   "action": "louder" },
+    { "command": "xiao sheng dian",   "text": "小点声",   "action": "quieter" },
+    { "command": "xian zai shi jian", "text": "现在时间", "action": "current_time" },
+    { "command": "guan bi",           "text": "关闭",     "action": "shutdown" }
+]

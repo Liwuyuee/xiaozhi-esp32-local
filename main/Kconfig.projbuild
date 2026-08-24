@@ -918,6 +918,23 @@ config CUSTOM_WAKE_WORD_THRESHOLD
     help
         Custom Wake Word Threshold, range 1-99, the smaller the more sensitive, default 20
 
+config OFFLINE_COMMANDS_FILE
+    string "Offline Commands File"
+    default "main/offline_commands.json"
+    depends on USE_CUSTOM_WAKE_WORD
+    help
+        Path to a JSON file listing additional offline voice commands
+        (command pinyin, text, action). Used together with LOCAL_ASR_ENABLE.
+
+config LOCAL_ASR_ENABLE
+    bool "Enable Offline Voice Command Recognition"
+    default y
+    depends on USE_CUSTOM_WAKE_WORD
+    help
+        When the cloud connection fails after wake word detection, listen for
+        the offline commands from OFFLINE_COMMANDS_FILE and execute their local
+        actions instead of sending speech to the server.
+
 config SEND_WAKE_WORD_DATA
     bool "Send Wake Word Data"
     default y

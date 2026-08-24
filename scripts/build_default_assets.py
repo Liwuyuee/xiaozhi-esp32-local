@@ -642,6 +642,51 @@ def get_language_from_multinet_models(multinet_models):
         return 'cn'  # Default to Chinese
 
 
+def read_sdkconfig_string(sdkconfig_path, key):
+    """
+    Read a string value for a CONFIG_ key from sdkconfig, or None if unset.
+    """
+    if not os.path.exists(sdkconfig_path):
+        return None
+    with io.open(sdkconfig_path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip("\n")
+            if line.startswith('#') or '=' not in line:
+                continue
+            if line.startswith(key + '='):
+                return line.split('=', 1)[1].strip().strip('"')
+    return None
+
+
+def read_offline_commands(config_path):
+    """
+    Load an offline commands JSON file: a list of
+    {command, text, action} objects. Returns [] if not present.
+    """
+    if not config_path or not os.path.exists(config_path):
+        return []
+    try:
+        with io.open(config_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (ValueError, OSError) as e:
+        print(f"Warning: Failed to parse offline commands file {config_path}: {e}")
+        return []
+    if not isinstance(data, list):
+        print(f"Warning: offline commands file {config_path} must contain a JSON array")
+        return []
+    commands = []
+    for item in data:
+        if isinstance(item, dict) and item.get("command") and item.get("text") and item.get("action"):
+            commands.append({
+                "command": item["command"],
+                "text": item["text"],
+                "action": item["action"],
+            })
+        else:
+            print(f"Warning: skipping invalid offline command entry: {item}")
+    return commands
+
+
 def get_wakenet_model_paths(model_names, esp_sr_model_path):
     """
     Get the full paths to the wakenet model directories
@@ -894,19 +939,30 @@ def main():
     if custom_wake_word_config and multinet_model_paths:
         # Determine language from multinet models
         language = get_language_from_multinet_models(multinet_model_names)
-        
-        # Build multinet_model info structure
+
+        # Build multinet_model info structure: the custom wake word plus any
+        # offline commands from CONFIG_OFFLINE_COMMANDS_FILE
+        commands = [
+            {
+                "command": custom_wake_word_config['wake_word'],
+                "text": custom_wake_word_config['display'],
+                "action": "wake"
+            }
+        ]
+        offline_commands_file = read_sdkconfig_string(args.sdkconfig, "CONFIG_OFFLINE_COMMANDS_FILE")
+        if offline_commands_file:
+            if not os.path.isabs(offline_commands_file):
+                offline_commands_file = os.path.join(project_root, offline_commands_file)
+            offline_commands = read_offline_commands(offline_commands_file)
+            commands.extend(offline_commands)
+            if offline_commands:
+                print(f"  offline commands: {len(offline_commands)} loaded from {offline_commands_file}")
+
         multinet_model_info = {
             "language": language,
-            "duration": 3000,  # Default duration in ms
+            "duration": 4000,  # Offline command listening window in ms
             "threshold": custom_wake_word_config['threshold'],
-            "commands": [
-                {
-                    "command": custom_wake_word_config['wake_word'],
-                    "text": custom_wake_word_config['display'],
-                    "action": "wake"
-                }
-            ]
+            "commands": commands
         }
         print(f"  custom wake word: {custom_wake_word_config['wake_word']} ({custom_wake_word_config['display']})")
         print(f"  wake word language: {language}")
