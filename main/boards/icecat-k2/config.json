@@ -1,0 +1,12 @@
+{
+    "type": "icecat-k2",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "icecat-k2",
+            "sdkconfig_append": [
+                "CONFIG_USE_DEVICE_AEC=y"
+            ]
+        }
+    ]
+}

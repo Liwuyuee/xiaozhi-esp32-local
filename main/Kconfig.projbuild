@@ -615,6 +615,12 @@ choice BOARD_TYPE
     config BOARD_TYPE_ZHENGCHEN_CAM
         bool "Zhengchen AI Camera Wi-Fi (征辰科技)"
         depends on IDF_TARGET_ESP32S3
+    config BOARD_TYPE_ICECAT_K2
+        bool "Icecat K2 (Wi-Fi)"
+        depends on IDF_TARGET_ESP32S3
+    config BOARD_TYPE_ICECAT_K2_ML307
+        bool "Icecat K2 ML307 (Wi-Fi + 4G)"
+        depends on IDF_TARGET_ESP32S3
 endchoice
 
 choice XIAOZHI_NETWORK_TYPE

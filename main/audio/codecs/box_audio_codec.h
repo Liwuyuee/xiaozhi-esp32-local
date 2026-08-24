@@ -29,6 +29,11 @@ private:
     virtual int Read(int16_t* dest, int samples) override;
     virtual int Write(const int16_t* data, int samples) override;
 
+protected:
+    // Expose the output device handle for subclasses that apply a custom
+    // volume curve (e.g. boards with a non-linear speaker amplifier).
+    esp_codec_dev_handle_t output_dev() const { return output_dev_; }
+
 public:
     BoxAudioCodec(void* i2c_master_handle, int input_sample_rate, int output_sample_rate,
                   gpio_num_t mclk, gpio_num_t bclk, gpio_num_t ws, gpio_num_t dout, gpio_num_t din,
