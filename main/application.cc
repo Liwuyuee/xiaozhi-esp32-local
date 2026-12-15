@@ -394,6 +394,16 @@ void Application::Start() {
     /* Start the clock timer to update the status bar */
     esp_timer_start_periodic(clock_timer_handle_, 1000000);
 
+#if CONFIG_LOCAL_ASR_ENABLE
+    /* Initialize offline Local ASR before the network start, so it is ready
+     * even when Wi-Fi is unavailable / the server is unreachable. */
+    if (local_asr_.Initialize(nullptr)) {
+        ESP_LOGI(TAG, "Offline Local ASR initialized successfully");
+    } else {
+        ESP_LOGW(TAG, "Offline Local ASR not available (no ESP-SR multinet model found)");
+    }
+#endif
+
     /* Wait for the network to be ready */
     board.StartNetwork();
 
@@ -406,15 +416,6 @@ void Application::Start() {
     // Check for new firmware version or get the MQTT broker address
     Ota ota;
     CheckNewVersion(ota);
-
-#if CONFIG_LOCAL_ASR_ENABLE
-    /* Initialize offline Local ASR (after assets/models are loaded) */
-    if (local_asr_.Initialize(nullptr)) {
-        ESP_LOGI(TAG, "Offline Local ASR initialized successfully");
-    } else {
-        ESP_LOGW(TAG, "Offline Local ASR not available (no ESP-SR multinet model found)");
-    }
-#endif
 
     // Initialize the protocol
     display->SetStatus(Lang::Strings::LOADING_PROTOCOL);
