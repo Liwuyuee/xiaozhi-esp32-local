@@ -445,6 +445,21 @@ void Application::Start() {
     protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
         if (device_state_ == kDeviceStateSpeaking) {
             audio_service_.PushPacketToDecodeQueue(std::move(packet));
+            return;
+        }
+
+        // "tts start" switches to kDeviceStateSpeaking through a scheduled task.
+        // Audio frames may arrive before that task runs; buffer them here instead
+        // of dropping the first frames of the reply.
+        std::lock_guard<std::mutex> lock(tts_buffer_mutex_);
+        if (tts_start_pending_) {
+            constexpr size_t kMaxPendingTtsPackets = 50;
+            if (tts_first_audio_us_ == 0) {
+                tts_first_audio_us_ = esp_timer_get_time();
+            }
+            if (pending_tts_packets_.size() < kMaxPendingTtsPackets) {
+                pending_tts_packets_.push_back(std::move(packet));
+            }
         }
     });
     protocol_->OnAudioChannelOpened([this, codec, &board]() {
@@ -468,10 +483,36 @@ void Application::Start() {
         if (strcmp(type->valuestring, "tts") == 0) {
             auto state = cJSON_GetObjectItem(root, "state");
             if (strcmp(state->valuestring, "start") == 0) {
+                {
+                    std::lock_guard<std::mutex> lock(tts_buffer_mutex_);
+                    tts_start_pending_ = true;
+                    tts_start_us_ = esp_timer_get_time();
+                    tts_first_audio_us_ = 0;
+                    pending_tts_packets_.clear();
+                }
                 Schedule([this]() {
                     aborted_ = false;
                     if (device_state_ == kDeviceStateIdle || device_state_ == kDeviceStateListening) {
                         SetDeviceState(kDeviceStateSpeaking);
+                    }
+                    const int64_t speaking_us = esp_timer_get_time();
+                    std::deque<std::unique_ptr<AudioStreamPacket>> pending;
+                    int64_t start_us = 0;
+                    int64_t first_audio_us = 0;
+                    {
+                        std::lock_guard<std::mutex> lock(tts_buffer_mutex_);
+                        tts_start_pending_ = false;
+                        pending.swap(pending_tts_packets_);
+                        start_us = tts_start_us_;
+                        first_audio_us = tts_first_audio_us_;
+                    }
+                    // Diagnostic timestamps: start -> speaking, first audio after start.
+                    ESP_LOGI(TAG, "TTS start -> speaking: %lld ms, first audio: %lld ms after start, buffered: %u",
+                             (long long)((speaking_us - start_us) / 1000),
+                             (long long)(first_audio_us == 0 ? -1 : (first_audio_us - start_us) / 1000),
+                             (unsigned)pending.size());
+                    for (auto& pending_packet : pending) {
+                        audio_service_.PushPacketToDecodeQueue(std::move(pending_packet));
                     }
                 });
             } else if (strcmp(state->valuestring, "stop") == 0) {
@@ -729,6 +770,11 @@ void Application::OnWakeWordDetected() {
 
 void Application::AbortSpeaking(AbortReason reason) {
     ESP_LOGI(TAG, "Abort speaking");
+    {
+        std::lock_guard<std::mutex> lock(tts_buffer_mutex_);
+        tts_start_pending_ = false;
+        pending_tts_packets_.clear();
+    }
     aborted_ = true;
     if (protocol_) {
         protocol_->SendAbortSpeaking(reason);

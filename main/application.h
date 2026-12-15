@@ -101,6 +101,15 @@ private:
 
     bool has_server_time_ = false;
     bool aborted_ = false;
+
+    // TTS startup buffer: audio frames that arrive after "tts start" but before
+    // the scheduled switch to kDeviceStateSpeaking runs are queued here, so the
+    // first frames are not dropped.
+    std::mutex tts_buffer_mutex_;
+    std::deque<std::unique_ptr<AudioStreamPacket>> pending_tts_packets_;
+    bool tts_start_pending_ = false;
+    int64_t tts_start_us_ = 0;
+    int64_t tts_first_audio_us_ = 0;
     int clock_ticks_ = 0;
     TaskHandle_t check_new_version_task_handle_ = nullptr;
     TaskHandle_t main_event_loop_task_handle_ = nullptr;
