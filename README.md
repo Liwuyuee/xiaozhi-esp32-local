@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-local-asr-2.6">2.6.0 源码</a> ·
-  <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-local-asr-2.6/main/boards/icecat/icecat-k2">硬件与引脚</a> ·
-  <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-local-asr-2.6/main/local_asr/local_asr.cc">离线词表</a> ·
+  <a href="main/boards/icecat/icecat-k2">硬件与引脚</a> ·
+  <a href="main/local_asr/local_asr.cc">离线词表</a> ·
   <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/issues">反馈问题</a>
 </p>
 
-> **推荐使用 [K2 2.6.0 实测版](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-local-asr-2.6)**。当前 `master` 保留旧版代码。下面的命令会直接下载新版，旧版用户可查看[原有接线与构建说明](https://github.com/Liwuyuee/xiaozhi-esp32-local/blob/e1569fcfeb9e0f6c8b2b5b94ce562f051ff142d5/README.md)。
+**2.6.0 · ICECAT K2 Wi-Fi · ESP-IDF 6.1**　[上游中文文档](README_zh.md) · [English](README_en.md) · [日本語](README_ja.md)
 
 ## 试一句
 
