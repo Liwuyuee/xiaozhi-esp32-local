@@ -14,6 +14,7 @@ struct AudioStreamPacket {
     uint32_t playback_id = 0;
     uint32_t media_position_ms = 0;
     std::vector<uint8_t> payload;
+    uint32_t udp_sequence = 0;  // Zero for local playback and non-UDP sources.
 };
 
 struct BinaryProtocol2 {

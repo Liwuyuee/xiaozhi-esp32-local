@@ -375,6 +375,10 @@ void AudioService::AudioInputTask() {
 }
 
 void AudioService::AudioOutputTask() {
+#if CONFIG_BOARD_TYPE_ICECAT_K2
+    uint32_t last_sequence = 0;
+    uint32_t last_generation = 0;
+#endif
     while (true) {
         std::unique_lock<std::mutex> lock(audio_queue_mutex_);
         audio_queue_cv_.wait(
@@ -383,8 +387,31 @@ void AudioService::AudioOutputTask() {
             break;
         }
 
+#if CONFIG_BOARD_TYPE_ICECAT_K2
+        // Let the decoder get one frame ahead. The wait releases the queue mutex.
+        const auto generation = playback_generation_;
+        const bool starting = last_generation != generation || last_sequence == 0;
+        if (starting && audio_playback_queue_.front().udp_sequence != 0) {
+            audio_queue_cv_.wait_for(lock, std::chrono::milliseconds(90), [this, generation]() {
+                return service_stopped_.load() || generation != playback_generation_ ||
+                       audio_playback_queue_.size() >= 2;
+            });
+            if (service_stopped_.load() || generation != playback_generation_ ||
+                audio_playback_queue_.empty()) {
+                continue;
+            }
+        }
+#endif
         auto task = std::move(audio_playback_queue_.front());
         audio_playback_queue_.pop_front();
+#if CONFIG_BOARD_TYPE_ICECAT_K2
+        const auto next_sequence = audio_playback_queue_.empty()
+                                       ? 0 : audio_playback_queue_.front().udp_sequence;
+        const bool fade_in = starting || task.udp_sequence != last_sequence + 1;
+        const bool fade_out = next_sequence != 0 && next_sequence != task.udp_sequence + 1;
+        last_sequence = task.udp_sequence;
+        last_generation = generation;
+#endif
         output_in_flight_ = true;
         audio_queue_cv_.notify_all();
         lock.unlock();
@@ -399,6 +426,22 @@ void AudioService::AudioOutputTask() {
             callbacks_.on_playback_progress(task.playback_id, task.media_position_ms);
         }
 
+#if CONFIG_BOARD_TYPE_ICECAT_K2
+        if (task.udp_sequence && (fade_in || fade_out)) {
+            // Smooth only the 3 ms edges bordering a missing packet.
+            const size_t n = std::min(task.pcm.size() / 2,
+                                      size_t(codec_->output_sample_rate() * 3 / 1000));
+            for (size_t i = 0; i < n; ++i) {
+                if (fade_in) {
+                    task.pcm[i] = int(task.pcm[i]) * int(i) / int(n);
+                }
+                if (fade_out) {
+                    auto& sample = task.pcm[task.pcm.size() - 1 - i];
+                    sample = int(sample) * int(i) / int(n);
+                }
+            }
+        }
+#endif
         codec_->OutputData(task.pcm);
 
         /* Update the last output time */
@@ -456,6 +499,7 @@ void AudioService::OpusCodecTask() {
             task.timestamp = packet->timestamp;
             task.playback_id = packet->playback_id;
             task.media_position_ms = packet->media_position_ms;
+            task.udp_sequence = packet->udp_sequence;
 
             SetDecodeSampleRate(packet->sample_rate, packet->frame_duration);
             bool decoded = false;

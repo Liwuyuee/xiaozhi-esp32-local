@@ -1034,7 +1034,11 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_height(bottom_bar_, LV_SIZE_CONTENT);
     lv_obj_set_style_radius(bottom_bar_, 0, 0);
     lv_obj_set_style_bg_color(bottom_bar_, lvgl_theme->background_color(), 0);
+#if CONFIG_BOARD_TYPE_ICECAT_K2 && CONFIG_USE_MULTILINE_CHAT_MESSAGE
+    lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_COVER, 0);
+#else
     lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_50, 0);
+#endif
     lv_obj_set_style_text_color(bottom_bar_, lvgl_theme->text_color(), 0);
     lv_obj_set_style_pad_all(bottom_bar_, lvgl_theme->spacing(4), 0);
     lv_obj_set_style_border_width(bottom_bar_, 0, 0);
@@ -1046,6 +1050,11 @@ void LcdDisplay::SetupUI() {
     lv_label_set_text(chat_message_label_, "");
     lv_obj_set_width(chat_message_label_, LV_HOR_RES - lvgl_theme->spacing(8));
     lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP);
+#if CONFIG_BOARD_TYPE_ICECAT_K2
+    lv_obj_set_height(chat_message_label_, LV_SIZE_CONTENT);
+    lv_obj_set_style_text_line_space(chat_message_label_, 4, 0);
+    lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_SCROLLABLE);
+#endif
     lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(chat_message_label_, lvgl_theme->text_color(), 0);
     lv_obj_align(chat_message_label_, LV_ALIGN_CENTER, 0, 0);
@@ -1149,8 +1158,10 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
         }
         return;
     }
+#if !CONFIG_USE_MULTILINE_CHAT_MESSAGE
     lv_anim_delete(chat_message_label_, nullptr);
-    lv_label_set_text(chat_message_label_, content);
+#endif
+    lv_label_set_text(chat_message_label_, content ? content : "");
     // Show bottom_bar_ only when there is content (and subtitle is not globally hidden)
     if (bottom_bar_ != nullptr) {
         if (content == nullptr || content[0] == '\0') {
@@ -1425,7 +1436,11 @@ void LcdDisplay::SetTheme(Theme* theme) {
 
     // Update bottom bar background color with 50% opacity
     if (bottom_bar_ != nullptr) {
+#if CONFIG_BOARD_TYPE_ICECAT_K2 && CONFIG_USE_MULTILINE_CHAT_MESSAGE
+        lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_COVER, 0);
+#else
         lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_50, 0);
+#endif
         lv_obj_set_style_bg_color(bottom_bar_, lvgl_theme->background_color(), 0);
     }
 #endif

@@ -108,6 +108,7 @@ struct AudioTask {
     uint32_t timestamp = 0;
     uint32_t playback_id = 0;
     uint32_t media_position_ms = 0;
+    uint32_t udp_sequence = 0;
 };
 
 struct DebugStatistics {

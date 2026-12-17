@@ -7,6 +7,7 @@
             "name": "icecat-k2",
             "sdkconfig_append": [
                 "CONFIG_USE_DEVICE_AEC=y",
+                "CONFIG_USE_MULTILINE_CHAT_MESSAGE=y",
                 "CONFIG_LOCAL_ASR_ENABLE=y",
                 "CONFIG_SR_MN_CN_MULTINET7_QUANT=y"
             ]
