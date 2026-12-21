@@ -215,6 +215,10 @@ private:
     FixedQueue<uint32_t, MAX_TIMESTAMPS_IN_QUEUE> timestamp_queue_;
 
     bool audio_engine_initialized_ = false;
+#if CONFIG_BOARD_TYPE_ICECAT_K2 && CONFIG_USE_DEVICE_AEC && CONFIG_XZ_ENABLE_NS
+    std::atomic<uint32_t> remote_playback_ms_{0};
+    uint32_t barge_in_ms_ = 0;
+#endif
     bool voice_detected_ = false;
 #if CONFIG_USE_DEVICE_AEC
     bool device_aec_enabled_ = true;

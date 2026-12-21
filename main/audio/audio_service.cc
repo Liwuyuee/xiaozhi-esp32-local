@@ -1,6 +1,8 @@
 #include "audio_service.h"
 #include <esp_log.h>
 #include <cstring>
+#include <cmath>
+#include <algorithm>
 
 #define RATE_CVT_CFG(_src_rate, _dest_rate, _channel)                                        \
     (esp_ae_rate_cvt_cfg_t) {                                                                \
@@ -85,6 +87,24 @@ void AudioService::Initialize(AudioCodec* codec) {
     audio_engine_ = std::make_unique<LiteAudioEngine>();
 #endif
     audio_engine_->OnOutput([this](std::vector<int16_t>&& data) {
+#if CONFIG_BOARD_TYPE_ICECAT_K2 && CONFIG_USE_DEVICE_AEC && CONFIG_XZ_ENABLE_NS
+        // Gate residual echo only during actual remote playback and the AFE tail.
+        // Keep sending Opus at the same cadence, including suppressed frames.
+        const auto now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+        const auto playback = remote_playback_ms_.load();
+        if (playback && now - playback < 240 && !data.empty()) {
+            int64_t power = 0;
+            for (int16_t v : data) power += static_cast<int32_t>(v) * v;
+            const auto rms = static_cast<int>(std::sqrt(static_cast<float>(power) / data.size()));
+            if ((voice_detected_ && rms >= 320) || rms >= 900) {
+                barge_in_ms_ = now;
+            }
+            const bool pass = barge_in_ms_ && now - barge_in_ms_ < 360;
+            if (!pass) std::fill(data.begin(), data.end(), 0);
+        } else {
+            barge_in_ms_ = 0;
+        }
+#endif
         PushTaskToEncodeQueue(kAudioTaskTypeEncodeToSendQueue, std::move(data));
     });
     audio_engine_->OnVadStateChange([this](bool speaking) {
@@ -440,6 +460,11 @@ void AudioService::AudioOutputTask() {
                     sample = int(sample) * int(i) / int(n);
                 }
             }
+        }
+#endif
+#if CONFIG_BOARD_TYPE_ICECAT_K2 && CONFIG_USE_DEVICE_AEC && CONFIG_XZ_ENABLE_NS
+        if (task.udp_sequence) {
+            remote_playback_ms_.store(static_cast<uint32_t>(esp_timer_get_time() / 1000));
         }
 #endif
         codec_->OutputData(task.pcm);
