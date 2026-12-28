@@ -58,6 +58,13 @@ Application::~Application() {
         esp_timer_stop(startup_wake_word_hint_timer_);
         esp_timer_delete(startup_wake_word_hint_timer_);
     }
+#if CONFIG_LOCAL_ASR_ENABLE
+    if (offline_countdown_timer_ != nullptr) {
+        esp_timer_stop(offline_countdown_timer_);
+        esp_timer_delete(offline_countdown_timer_);
+        offline_countdown_timer_ = nullptr;
+    }
+#endif
     vEventGroupDelete(event_group_);
 }
 
@@ -329,6 +336,7 @@ void Application::Run() {
 
 void Application::HandleNetworkConnectedEvent() {
     ESP_LOGI(TAG, "Network connected");
+    network_connected_ = true;
     auto state = GetDeviceState();
 
     if (state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring) {
@@ -355,6 +363,7 @@ void Application::HandleNetworkConnectedEvent() {
 }
 
 void Application::HandleNetworkDisconnectedEvent() {
+    network_connected_ = false;
     // Close current conversation when network disconnected
     auto state = GetDeviceState();
     if (state == kDeviceStateNotifying) {
@@ -980,38 +989,208 @@ void Application::RequestLocalCommand() {
     });
 }
 
+void Application::PlayOfflineDigits(int value, bool pad_two_digits) {
+    static const std::array<std::string_view, 10> kDigitSounds = {
+        Lang::Sounds::OGG_0, Lang::Sounds::OGG_1, Lang::Sounds::OGG_2, Lang::Sounds::OGG_3,
+        Lang::Sounds::OGG_4, Lang::Sounds::OGG_5, Lang::Sounds::OGG_6, Lang::Sounds::OGG_7,
+        Lang::Sounds::OGG_8, Lang::Sounds::OGG_9,
+    };
+    const int clamped = std::max(0, value);
+    char buffer[16];
+    snprintf(buffer, sizeof(buffer), pad_two_digits ? "%02d" : "%d", clamped);
+    for (const char* p = buffer; *p != '\0'; ++p) {
+        if (*p >= '0' && *p <= '9') {
+            audio_service_.PlaySound(kDigitSounds[*p - '0']);
+        }
+    }
+}
+
+void Application::OnOfflineCountdownExpired() {
+    offline_countdown_end_us_ = 0;
+    auto display = Board::GetInstance().GetDisplay();
+    display->ShowNotification("倒计时结束", 5000);
+    display->SetChatMessage("system", "倒计时结束");
+    ESP_LOGI(TAG, "Offline countdown expired");
+    audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);
+    audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);
+}
+
 void Application::FinishLocalCommand(int id) {
     if (GetDeviceState() != kDeviceStateOfflineListening) {
         return;
     }
     auto& board = Board::GetInstance();
-    board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
     bool handled = false;
+    bool played_audio = false;
+    bool continue_listening = false;
     switch (id) {
-        case 7:
-        case 8: {
+        case LocalAsr::kCmdVolumeUp:
+        case LocalAsr::kCmdVolumeDown: {
             auto codec = board.GetAudioCodec();
-            int level = std::clamp(int(codec->output_volume()) + (id == 7 ? 10 : -10), 0, 100);
+            const int delta = (id == LocalAsr::kCmdVolumeUp) ? 10 : -10;
+            const int level = std::clamp(int(codec->output_volume()) + delta, 0, 100);
+            if (level > 0) {
+                saved_volume_before_mute_ = level;
+            }
             codec->SetOutputVolume(level);
-            local_result_ = Lang::Strings::VOLUME + std::to_string(level / 10);
+            local_result_ = "音量 " + std::to_string(level) + "%";
             ESP_LOGI(TAG, "Local volume=%d", level);
+            handled = true;
+            continue_listening = true;
+            break;
+        }
+        case LocalAsr::kCmdMute: {
+            auto codec = board.GetAudioCodec();
+            const int current = int(codec->output_volume());
+            if (current > 0) {
+                saved_volume_before_mute_ = current;
+            }
+            codec->SetOutputVolume(0);
+            local_result_ = "已静音";
+            ESP_LOGI(TAG, "Local mute (saved=%d)", saved_volume_before_mute_);
             handled = true;
             break;
         }
-        case 9: {
+        case LocalAsr::kCmdUnmute: {
+            auto codec = board.GetAudioCodec();
+            const int restored = std::clamp(saved_volume_before_mute_, 10, 100);
+            codec->SetOutputVolume(restored);
+            local_result_ = "音量 " + std::to_string(restored) + "%";
+            ESP_LOGI(TAG, "Local unmute volume=%d", restored);
+            handled = true;
+            break;
+        }
+        case LocalAsr::kCmdBrightnessUp:
+        case LocalAsr::kCmdBrightnessDown: {
+            auto backlight = board.GetBacklight();
+            if (backlight == nullptr) {
+                local_result_ = "不支持调节亮度";
+                break;
+            }
+            const int base = (offline_target_brightness_ >= 0) ? offline_target_brightness_
+                                                               : int(backlight->brightness());
+            const int delta = (id == LocalAsr::kCmdBrightnessUp) ? 20 : -20;
+            const int level = std::clamp(base + delta, 10, 100);
+            saved_brightness_before_off_ = level;
+            offline_target_brightness_ = level;
+            backlight->SetBrightness(static_cast<uint8_t>(level));
+            local_result_ = "亮度 " + std::to_string(level) + "%";
+            ESP_LOGI(TAG, "Local brightness=%d", level);
+            handled = true;
+            continue_listening = true;
+            break;
+        }
+        case LocalAsr::kCmdScreenOff: {
+            auto backlight = board.GetBacklight();
+            if (backlight == nullptr) {
+                local_result_ = "不支持熄屏";
+                break;
+            }
+            const int current = (offline_target_brightness_ >= 0) ? offline_target_brightness_
+                                                                  : int(backlight->brightness());
+            if (current > 0) {
+                saved_brightness_before_off_ = current;
+            }
+            offline_target_brightness_ = 0;
+            backlight->SetBrightness(0);
+            local_result_ = "已熄屏";
+            ESP_LOGI(TAG, "Local screen off (saved=%d)", saved_brightness_before_off_);
+            handled = true;
+            break;
+        }
+        case LocalAsr::kCmdScreenOn: {
+            auto backlight = board.GetBacklight();
+            if (backlight == nullptr) {
+                local_result_ = "不支持亮屏";
+                break;
+            }
+            const int restored = std::clamp(saved_brightness_before_off_, 20, 100);
+            offline_target_brightness_ = restored;
+            backlight->SetBrightness(static_cast<uint8_t>(restored));
+            local_result_ = "已亮屏";
+            ESP_LOGI(TAG, "Local screen on brightness=%d", restored);
+            handled = true;
+            break;
+        }
+        case LocalAsr::kCmdCurrentTime: {
             local_result_ = "时间未同步";
             time_t now = time(nullptr);
             struct tm local_time;
             char buffer[16];
             if (has_server_time_ && localtime_r(&now, &local_time) &&
                 strftime(buffer, sizeof(buffer), "%H:%M", &local_time)) {
-                local_result_ = buffer;
+                local_result_ = std::string("现在 ") + buffer;
+                PlayOfflineDigits(local_time.tm_hour, true);
+                PlayOfflineDigits(local_time.tm_min, true);
+                played_audio = true;
                 handled = true;
             }
             break;
         }
+        case LocalAsr::kCmdBatteryLevel: {
+            int level = 0;
+            bool charging = false;
+            bool discharging = false;
+            if (board.GetBatteryLevel(level, charging, discharging)) {
+                level = std::clamp(level, 0, 100);
+                local_result_ = "电量 " + std::to_string(level) + "%" +
+                                (charging ? " 充电中" : "");
+                PlayOfflineDigits(level, false);
+                played_audio = true;
+                handled = true;
+            } else {
+                local_result_ = "电量读取失败";
+            }
+            break;
+        }
+        case LocalAsr::kCmdTimer5Min: {
+            if (offline_countdown_timer_ == nullptr) {
+                esp_timer_create_args_t timer_args = {
+                    .callback =
+                        [](void* arg) {
+                            auto* app = static_cast<Application*>(arg);
+                            app->Schedule([app]() { app->OnOfflineCountdownExpired(); });
+                        },
+                    .arg = this,
+                    .dispatch_method = ESP_TIMER_TASK,
+                    .name = "offline_timer",
+                    .skip_unhandled_events = true,
+                };
+                if (esp_timer_create(&timer_args, &offline_countdown_timer_) != ESP_OK) {
+                    local_result_ = "倒计时创建失败";
+                    break;
+                }
+            }
+            esp_timer_stop(offline_countdown_timer_);
+            constexpr uint64_t kFiveMinutesUs = 5ULL * 60 * 1000000ULL;
+            if (esp_timer_start_once(offline_countdown_timer_, kFiveMinutesUs) == ESP_OK) {
+                offline_countdown_end_us_ =
+                    esp_timer_get_time() + static_cast<int64_t>(kFiveMinutesUs);
+                local_result_ = "已设5分钟倒计时";
+                handled = true;
+            } else {
+                offline_countdown_end_us_ = 0;
+                local_result_ = "倒计时启动失败";
+            }
+            break;
+        }
+        case LocalAsr::kCmdTimerCancel: {
+            if (offline_countdown_timer_ != nullptr && offline_countdown_end_us_ > 0) {
+                esp_timer_stop(offline_countdown_timer_);
+                offline_countdown_end_us_ = 0;
+                local_result_ = "已取消倒计时";
+            } else {
+                local_result_ = "当前无倒计时";
+            }
+            handled = true;
+            break;
+        }
         case LocalAsr::kTimeout:
-            local_result_ = "未听到指令";
+            if (local_asr_followup_) {
+                local_result_.clear();
+            } else {
+                local_result_ = "未听到指令";
+            }
             break;
         case LocalAsr::kUnavailable:
             local_result_ = "离线识别不可用";
@@ -1020,11 +1199,27 @@ void Application::FinishLocalCommand(int id) {
             local_result_ = "离线模式暂不支持此命令";
             break;
     }
-    ESP_LOGI(TAG, "Local command id=%d handled=%d", id, handled);
+
+    if (continue_listening) {
+        auto display = board.GetDisplay();
+        display->ShowNotification(local_result_);
+        display->SetChatMessage("system", "继续说指令（3秒）");
+        audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);
+        local_asr_followup_ = true;
+        audio_service_.StartLocalAsr(3000);
+        return;
+    }
+
+    local_asr_followup_ = false;
+    offline_target_brightness_ = -1;
+    board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+    ESP_LOGI(TAG, "Local command id=%d handled=%d result=%s", id, handled, local_result_.c_str());
     last_error_message_.clear();
     SetDeviceState(kDeviceStateIdle);
-    if (id != LocalAsr::kTimeout) {
-        audio_service_.PlaySound(handled ? Lang::Sounds::OGG_SUCCESS : Lang::Sounds::OGG_EXCLAMATION);
+    if (handled && !played_audio) {
+        audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);
+    } else if (!handled && id != LocalAsr::kTimeout) {
+        audio_service_.PlaySound(Lang::Sounds::OGG_EXCLAMATION);
     }
 }
 #endif
@@ -1103,6 +1298,17 @@ void Application::HandleStopListeningEvent() {
 }
 
 void Application::HandleWakeWordDetectedEvent() {
+#if CONFIG_LOCAL_ASR_ENABLE
+    if (GetDeviceState() == kDeviceStateIdle && (!network_connected_ || !protocol_)) {
+        auto wake_word = audio_service_.GetLastWakeWord();
+        ESP_LOGI(TAG, "Offline wake fallback: %s (connected=%d, protocol=%d)", wake_word.c_str(),
+                 network_connected_, protocol_ != nullptr);
+        if (!SetDeviceState(kDeviceStateOfflineListening)) {
+            audio_service_.EnableWakeWordDetection(true);
+        }
+        return;
+    }
+#endif
     if (!protocol_) {
         return;
     }
@@ -1224,6 +1430,10 @@ void Application::HandleStateChangedEvent() {
             audio_service_.EnableVoiceProcessing(false);
             audio_service_.EnableWakeWordDetection(true);
 #if CONFIG_LOCAL_ASR_ENABLE
+            if (!local_asr_preloaded_) {
+                local_asr_preloaded_ = true;
+                audio_service_.PreloadLocalAsr();
+            }
             if (!local_result_.empty()) {
                 display->ShowNotification(local_result_);
                 local_result_.clear();
@@ -1232,7 +1442,10 @@ void Application::HandleStateChangedEvent() {
             break;
 #if CONFIG_LOCAL_ASR_ENABLE
         case kDeviceStateOfflineListening:
+            local_asr_followup_ = false;
+            offline_target_brightness_ = -1;
             board.SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
+            audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
             display->SetStatus("离线聆听");
             display->SetChatMessage("system", "请说指令");
             audio_service_.StartLocalAsr();

@@ -7,6 +7,21 @@
 
 class LocalAsr {
 public:
+    enum CommandId : int {
+        kCmdVolumeUp = 1,
+        kCmdVolumeDown = 2,
+        kCmdMute = 3,
+        kCmdUnmute = 4,
+        kCmdBrightnessUp = 5,
+        kCmdBrightnessDown = 6,
+        kCmdScreenOff = 7,
+        kCmdScreenOn = 8,
+        kCmdCurrentTime = 9,
+        kCmdBatteryLevel = 10,
+        kCmdTimer5Min = 11,
+        kCmdTimerCancel = 12,
+    };
+
     struct CommandDef {
         int id;
         const char* phrase;
@@ -22,7 +37,9 @@ public:
     LocalAsr(const LocalAsr&) = delete;
     LocalAsr& operator=(const LocalAsr&) = delete;
     ~LocalAsr();
-    bool Start(srmodel_list_t* models);
+    bool Preload(srmodel_list_t* models);
+    bool Start(srmodel_list_t* models, int duration_ms = CONFIG_LOCAL_ASR_DURATION_MS);
+    bool IsReady() const { return data_ != nullptr && samples_ > 0; }
     int GetFeedSize() const { return samples_; }
     int Feed(std::vector<int16_t>& pcm);
 

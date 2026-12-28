@@ -56,6 +56,7 @@
 #define AS_EVENT_AUDIO_PROCESSOR_RUNNING (1 << 2)
 #define AS_EVENT_LOCAL_ASR_RUNNING (1 << 3)
 #define AS_EVENT_AUDIO_INPUT_STOP_REQUEST (1 << 4)
+#define AS_EVENT_LOCAL_ASR_PRELOAD (1 << 5)
 
 #define AS_OPUS_GET_FRAME_DRU_ENUM(duration_ms)                  \
     ((duration_ms) == 5     ? ESP_OPUS_ENC_FRAME_DURATION_5_MS   \
@@ -147,7 +148,8 @@ public:
     void ReleaseWakeWordResources();
     void EnableVoiceProcessing(bool enable);
 #if CONFIG_LOCAL_ASR_ENABLE
-    void StartLocalAsr();
+    void PreloadLocalAsr();
+    void StartLocalAsr(int duration_ms = 0);
 #endif
     void EnableAudioTesting(bool enable);
     void EnableDeviceAec(bool enable);
@@ -166,6 +168,7 @@ private:
     AudioServiceCallbacks callbacks_;
 #if CONFIG_LOCAL_ASR_ENABLE
     LocalAsr local_asr_;
+    std::atomic<int> local_asr_duration_ms_{0};
     int ListenForLocalCommand();
 #endif
     std::unique_ptr<AudioEngine> audio_engine_;

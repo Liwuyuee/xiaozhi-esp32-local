@@ -154,10 +154,20 @@ private:
     std::function<void(const std::string&)> mcp_broadcast_callback_;
 
     bool has_server_time_ = false;
+    bool network_connected_ = false;
     void HandleAudioOpenFailure();
 #if CONFIG_LOCAL_ASR_ENABLE
     void FinishLocalCommand(int id);
+    void PlayOfflineDigits(int value, bool pad_two_digits = false);
+    void OnOfflineCountdownExpired();
     std::string local_result_;
+    bool local_asr_preloaded_ = false;
+    bool local_asr_followup_ = false;
+    int saved_volume_before_mute_ = 50;
+    int saved_brightness_before_off_ = 80;
+    int offline_target_brightness_ = -1;
+    esp_timer_handle_t offline_countdown_timer_ = nullptr;
+    int64_t offline_countdown_end_us_ = 0;
 #endif
     bool startup_completed_ = false;
     bool pending_startup_wake_word_hint_ = false;

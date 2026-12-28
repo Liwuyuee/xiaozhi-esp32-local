@@ -144,7 +144,8 @@ void AudioService::Start() {
     xEventGroupClearBits(event_group_, AS_EVENT_AUDIO_TESTING_RUNNING | AS_EVENT_WAKE_WORD_RUNNING |
                                            AS_EVENT_AUDIO_PROCESSOR_RUNNING |
                                            AS_EVENT_LOCAL_ASR_RUNNING |
-                                           AS_EVENT_AUDIO_INPUT_STOP_REQUEST);
+                                           AS_EVENT_AUDIO_INPUT_STOP_REQUEST |
+                                           AS_EVENT_LOCAL_ASR_PRELOAD);
 
     esp_timer_start_periodic(audio_power_timer_, 1000000);
 
@@ -271,14 +272,20 @@ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, in
 }
 
 #if CONFIG_LOCAL_ASR_ENABLE
-void AudioService::StartLocalAsr() {
+void AudioService::PreloadLocalAsr() {
+    xEventGroupSetBits(event_group_, AS_EVENT_LOCAL_ASR_PRELOAD);
+}
+
+void AudioService::StartLocalAsr(int duration_ms) {
+    local_asr_duration_ms_.store(duration_ms);
     EnableVoiceProcessing(false);
     EnableWakeWordDetection(false);
     xEventGroupSetBits(event_group_, AS_EVENT_LOCAL_ASR_RUNNING);
 }
 
 int AudioService::ListenForLocalCommand() {
-    if (!local_asr_.Start(models_list_)) {
+    const int duration_ms = local_asr_duration_ms_.load();
+    if (!local_asr_.Start(models_list_, duration_ms)) {
         return LocalAsr::kUnavailable;
     }
     const int channels = codec_->input_channels();
@@ -312,8 +319,9 @@ void AudioService::AudioInputTask() {
 
     while (true) {
         EventBits_t bits = xEventGroupWaitBits(
-            event_group_, kAudioInputActiveBits | AS_EVENT_AUDIO_INPUT_STOP_REQUEST, pdFALSE,
-            pdFALSE, portMAX_DELAY);
+            event_group_,
+            kAudioInputActiveBits | AS_EVENT_AUDIO_INPUT_STOP_REQUEST | AS_EVENT_LOCAL_ASR_PRELOAD,
+            pdFALSE, pdFALSE, portMAX_DELAY);
 
         if (service_stopped_.load()) {
             // ADC continuous mode keeps its hardware mutex from start until stop,
@@ -345,6 +353,13 @@ void AudioService::AudioInputTask() {
         }
 
 #if CONFIG_LOCAL_ASR_ENABLE
+        if (bits & AS_EVENT_LOCAL_ASR_PRELOAD) {
+            xEventGroupClearBits(event_group_, AS_EVENT_LOCAL_ASR_PRELOAD);
+            if (!local_asr_.Preload(models_list_)) {
+                ESP_LOGW(TAG, "LocalAsr preload failed");
+            }
+            continue;
+        }
         if (bits & AS_EVENT_LOCAL_ASR_RUNNING) {
             int result = ListenForLocalCommand();
             xEventGroupClearBits(event_group_, AS_EVENT_LOCAL_ASR_RUNNING);
