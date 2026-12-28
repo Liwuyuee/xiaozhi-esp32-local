@@ -25,7 +25,11 @@
 static const char *TAG = "WifiBoard";
 
 // Connection timeout in seconds
+#if CONFIG_LOCAL_ASR_ENABLE
+static constexpr int CONNECT_TIMEOUT_SEC = 10;
+#else
 static constexpr int CONNECT_TIMEOUT_SEC = 60;
+#endif
 
 WifiBoard::WifiBoard() {
     // Create connection timeout timer
@@ -142,6 +146,13 @@ void WifiBoard::OnNetworkEvent(NetworkEvent event, const std::string& data) {
         case NetworkEvent::WifiConfigModeExit:
             ESP_LOGI(TAG, "WiFi config mode exited");
             in_config_mode_ = false;
+            if (offline_mode_requested_) {
+                offline_mode_requested_ = false;
+                if (!SsidManager::GetInstance().GetSsidList().empty()) {
+                    WifiManager::GetInstance().StartStation();
+                }
+                break;
+            }
             // Try to connect with the new credentials
             TryWifiConnect();
             break;
@@ -160,11 +171,18 @@ void WifiBoard::SetNetworkEventCallback(NetworkEventCallback callback) {
 }
 
 void WifiBoard::OnWifiConnectTimeout(void* arg) {
+#if CONFIG_LOCAL_ASR_ENABLE
+    (void)arg;
+    ESP_LOGW(TAG, "WiFi connection timeout (%ds), entering offline standby while station retries in background",
+             CONNECT_TIMEOUT_SEC);
+    Application::GetInstance().EnterOfflineStandby();
+#else
     auto* board = static_cast<WifiBoard*>(arg);
     ESP_LOGW(TAG, "WiFi connection timeout, entering config mode");
 
     WifiManager::GetInstance().StopStation();
     board->StartWifiConfigMode();
+#endif
 }
 
 void WifiBoard::StartWifiConfigMode() {
@@ -200,7 +218,8 @@ void WifiBoard::EnterWifiConfigMode() {
     auto state = app.GetDeviceState();
 
     if (state == kDeviceStateSpeaking || state == kDeviceStateNotifying ||
-        state == kDeviceStateListening || state == kDeviceStateIdle) {
+        state == kDeviceStateListening || state == kDeviceStateIdle ||
+        state == kDeviceStateOfflineListening || state == kDeviceStateActivating) {
         // Reset protocol (close audio channel, reset protocol)
         Application::GetInstance().ResetProtocol();
 
@@ -232,6 +251,23 @@ void WifiBoard::EnterWifiConfigMode() {
     WifiManager::GetInstance().StopStation();
 
     StartWifiConfigMode();
+}
+
+void WifiBoard::ExitWifiConfigModeToOffline() {
+    ESP_LOGI(TAG, "Exiting WiFi config mode to offline standby");
+    offline_mode_requested_ = true;
+    esp_timer_stop(connect_timer_);
+    in_config_mode_ = false;
+#ifdef CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING
+    Blufi::GetInstance().deinit();
+#endif
+    WifiManager::GetInstance().StopConfigAp();
+    offline_mode_requested_ = false;
+#if CONFIG_LOCAL_ASR_ENABLE
+    Application::GetInstance().EnterOfflineStandby();
+#else
+    Application::GetInstance().SetDeviceState(kDeviceStateIdle);
+#endif
 }
 
 bool WifiBoard::IsInWifiConfigMode() const {

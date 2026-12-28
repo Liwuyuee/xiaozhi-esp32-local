@@ -143,26 +143,36 @@ void Application::Initialize() {
 
         switch (event) {
             case NetworkEvent::Scanning:
-                display->ShowNotification(Lang::Strings::SCANNING_WIFI, 30000);
+                if (GetDeviceState() == kDeviceStateStarting ||
+                    GetDeviceState() == kDeviceStateWifiConfiguring) {
+                    display->ShowNotification(Lang::Strings::SCANNING_WIFI, 30000);
+                }
                 xEventGroupSetBits(event_group_, MAIN_EVENT_NETWORK_DISCONNECTED);
                 break;
             case NetworkEvent::Connecting: {
-                if (data.empty()) {
-                    // Cellular network - registering without carrier info yet
-                    display->SetStatus(Lang::Strings::REGISTERING_NETWORK);
-                } else {
-                    // WiFi or cellular with carrier info
-                    std::string msg = Lang::Strings::CONNECT_TO;
-                    msg += data;
-                    msg += "...";
-                    display->ShowNotification(msg.c_str(), 30000);
+                if (GetDeviceState() == kDeviceStateStarting ||
+                    GetDeviceState() == kDeviceStateWifiConfiguring) {
+                    if (data.empty()) {
+                        // Cellular network - registering without carrier info yet
+                        display->SetStatus(Lang::Strings::REGISTERING_NETWORK);
+                    } else {
+                        // WiFi or cellular with carrier info
+                        std::string msg = Lang::Strings::CONNECT_TO;
+                        msg += data;
+                        msg += "...";
+                        display->ShowNotification(msg.c_str(), 30000);
+                    }
                 }
                 break;
             }
             case NetworkEvent::Connected: {
                 std::string msg = Lang::Strings::CONNECTED_TO;
                 msg += data;
-                display->ShowNotification(msg.c_str(), 30000);
+                const auto state = GetDeviceState();
+                const int duration_ms =
+                    (state == kDeviceStateIdle || state == kDeviceStateOfflineListening) ? 3000
+                                                                                        : 30000;
+                display->ShowNotification(msg.c_str(), duration_ms);
                 xEventGroupSetBits(event_group_, MAIN_EVENT_NETWORK_CONNECTED);
                 break;
             }
@@ -339,7 +349,13 @@ void Application::HandleNetworkConnectedEvent() {
     network_connected_ = true;
     auto state = GetDeviceState();
 
-    if (state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring) {
+    const bool need_activation =
+        state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring ||
+        (state == kDeviceStateIdle && !protocol_);
+    if (need_activation) {
+#if CONFIG_LOCAL_ASR_ENABLE
+        pending_online_activation_ = false;
+#endif
         // Network is ready, start activation
         SetDeviceState(kDeviceStateActivating);
         if (activation_task_handle_ != nullptr) {
@@ -355,6 +371,10 @@ void Application::HandleNetworkConnectedEvent() {
                 vTaskDelete(NULL);
             },
             "activation", 4096 * 2, this, 2, &activation_task_handle_);
+#if CONFIG_LOCAL_ASR_ENABLE
+    } else if (state == kDeviceStateOfflineListening && !protocol_) {
+        pending_online_activation_ = true;
+#endif
     }
 
     // Update the status bar immediately to show the network state
@@ -501,9 +521,15 @@ void Application::CheckAssetsVersion() {
 }
 
 void Application::CheckNewVersion() {
+#if CONFIG_LOCAL_ASR_ENABLE
+    const int MAX_RETRY = 2;
+    int retry_count = 0;
+    int retry_delay = 5;  // Initial retry delay in seconds
+#else
     const int MAX_RETRY = 10;
     int retry_count = 0;
     int retry_delay = 10;  // Initial retry delay in seconds
+#endif
 
     auto& board = Board::GetInstance();
     while (true) {
@@ -949,6 +975,12 @@ void Application::HandleToggleChatEvent() {
         return;
     }
 
+#if CONFIG_LOCAL_ASR_ENABLE
+    if (state == kDeviceStateIdle && (!network_connected_ || !protocol_)) {
+        SetDeviceState(kDeviceStateOfflineListening);
+        return;
+    }
+#endif
     if (!protocol_) {
         ESP_LOGE(TAG, "Protocol not initialized");
         return;
@@ -981,9 +1013,33 @@ void Application::HandleAudioOpenFailure() {
 }
 
 #if CONFIG_LOCAL_ASR_ENABLE
+void Application::EnterOfflineStandby() {
+    Schedule([this]() {
+        auto state = GetDeviceState();
+        if (state != kDeviceStateStarting && state != kDeviceStateWifiConfiguring) {
+            return;
+        }
+        ESP_LOGI(TAG, "Entering offline standby from state %d", static_cast<int>(state));
+        last_error_message_.clear();
+        local_result_ = "离线模式（长按配网）";
+        Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+        if (SetDeviceState(kDeviceStateIdle)) {
+            audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);
+        }
+    });
+}
+
 void Application::RequestLocalCommand() {
     Schedule([this]() {
-        if (GetDeviceState() == kDeviceStateIdle) {
+        auto state = GetDeviceState();
+        if (state == kDeviceStateStarting) {
+            Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+            if (!SetDeviceState(kDeviceStateIdle)) {
+                return;
+            }
+            state = kDeviceStateIdle;
+        }
+        if (state == kDeviceStateIdle) {
             SetDeviceState(kDeviceStateOfflineListening);
         }
     });
@@ -1261,6 +1317,12 @@ void Application::HandleStartListeningEvent() {
         return;
     }
 
+#if CONFIG_LOCAL_ASR_ENABLE
+    if (state == kDeviceStateIdle && (!network_connected_ || !protocol_)) {
+        SetDeviceState(kDeviceStateOfflineListening);
+        return;
+    }
+#endif
     if (!protocol_) {
         ESP_LOGE(TAG, "Protocol not initialized");
         return;
@@ -1437,6 +1499,11 @@ void Application::HandleStateChangedEvent() {
             if (!local_result_.empty()) {
                 display->ShowNotification(local_result_);
                 local_result_.clear();
+            }
+            if (pending_online_activation_ && network_connected_ && !protocol_ &&
+                activation_task_handle_ == nullptr) {
+                pending_online_activation_ = false;
+                Schedule([this]() { HandleNetworkConnectedEvent(); });
             }
 #endif
             break;

@@ -10,6 +10,7 @@ class WifiBoard : public Board {
 protected:
     esp_timer_handle_t connect_timer_ = nullptr;
     bool in_config_mode_ = false;
+    bool offline_mode_requested_ = false;
     NetworkEventCallback network_event_callback_ = nullptr;
 
     virtual std::string GetBoardJson() override;
@@ -59,6 +60,11 @@ public:
      * Enter WiFi configuration mode (thread-safe, can be called from any task)
      */
     void EnterWifiConfigMode();
+
+    /**
+     * Exit WiFi configuration mode directly into offline standby
+     */
+    void ExitWifiConfigModeToOffline();
     
     /**
      * Check if in WiFi config mode

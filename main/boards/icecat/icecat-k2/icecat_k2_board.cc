@@ -178,7 +178,14 @@ private:
         });
 
 #if CONFIG_LOCAL_ASR_ENABLE
-        boot_button_.OnDoubleClick([]() { Application::GetInstance().RequestLocalCommand(); });
+        boot_button_.OnDoubleClick([this]() {
+            auto& app = Application::GetInstance();
+            if (app.GetDeviceState() == kDeviceStateWifiConfiguring) {
+                ExitWifiConfigModeToOffline();
+                return;
+            }
+            app.RequestLocalCommand();
+        });
 #endif
         boot_button_.OnLongPress([this]() { EnterWifiConfigMode(); });
 

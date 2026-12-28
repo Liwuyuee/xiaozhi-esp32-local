@@ -99,6 +99,7 @@ public:
     void ToggleChatState();
 #if CONFIG_LOCAL_ASR_ENABLE
     void RequestLocalCommand();
+    void EnterOfflineStandby();
 #endif
 
     /**
@@ -163,6 +164,7 @@ private:
     std::string local_result_;
     bool local_asr_preloaded_ = false;
     bool local_asr_followup_ = false;
+    bool pending_online_activation_ = false;
     int saved_volume_before_mute_ = 50;
     int saved_brightness_before_off_ = 80;
     int offline_target_brightness_ = -1;
