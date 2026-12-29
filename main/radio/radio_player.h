@@ -60,6 +60,7 @@ private:
         std::atomic<bool> eof{false};
         std::atomic<bool> http_failed{false};
         std::atomic<bool> error_reported{false};
+        std::atomic<int> codec_hint{0};  // 0=auto, 1=MP3, 2=AAC, 3=TS
         std::atomic<int> active_tasks{0};
         std::atomic<uint32_t> decoded_frames{0};
 

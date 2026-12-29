@@ -544,8 +544,10 @@ void McpServer::AddUserOnlyTools() {
                     });
 
     AddTool("self.radio.play",
-            "Play Wi-Fi internet radio (built-in HTTP MP3 station by index, or a custom MP3 stream "
-            "url).",
+            "Play Wi-Fi internet radio (supports HTTP(S) MP3, AAC, and HLS .m3u8). Built-in index: "
+            "0=中国之声, 1=音乐之声, 2=经济之声, 3=环球资讯, 4=凤凰资讯, 5=凤凰卫视, "
+            "6=广东珠江经济, 7=广东交通之声, 8=深圳飞扬971, 9=香港电台1台, 10=香港电台2台, "
+            "11=轻电音放松. Or pass url + name.",
             PropertyList({Property("index", kPropertyTypeInteger, -1, -1, 16),
                           Property("url", kPropertyTypeString, ""),
                           Property("name", kPropertyTypeString, "")}),

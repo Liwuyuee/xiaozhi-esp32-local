@@ -112,11 +112,11 @@ constexpr Translation kOtaTranslations[] = {
 constexpr Translation kRadioTranslations[] = {
     {"zh-CN", "title", "网络收音机"},
     {"zh-CN", "radio_url.label", "自定义电台地址"},
-    {"zh-CN", "radio_url.help", "填写 HTTP(S) MP3 直播流地址，留空则使用内置电台。"},
+    {"zh-CN", "radio_url.help", "填写 HTTP(S) MP3/AAC/M3U8 直播流地址，留空则使用内置电台。"},
     {"zh-CN", "radio_url.invalid", "请输入有效的 HTTP(S) 地址（最多 255 字节），或留空。"},
     {"zh-TW", "title", "網路收音機"},
     {"zh-TW", "radio_url.label", "自訂電台位址"},
-    {"zh-TW", "radio_url.help", "填寫 HTTP(S) MP3 直播串流位址，留空則使用內建電台。"},
+    {"zh-TW", "radio_url.help", "填寫 HTTP(S) MP3/AAC/M3U8 直播串流位址，留空則使用內建電台。"},
     {"zh-TW", "radio_url.invalid", "請輸入有效的 HTTP(S) 位址（最多 255 位元組），或留空。"},
 };
 constexpr Translation kSleepTranslations[] = {
@@ -622,8 +622,8 @@ std::vector<wifi_config::Group> MakeXiaozhiPortalSettings() {
                       .title = "Internet radio",
                       .fields = {{.id = "radio_url",
                                   .label = "Custom Radio Stream URL",
-                                  .help = "Enter an HTTP(S) MP3 stream URL, or leave blank for "
-                                          "built-in stations.",
+                                  .help = "Enter an HTTP(S) MP3/AAC/M3U8 stream URL, or leave blank for "
+                             "built-in stations.",
                                   .max_length = Ota::kMaxUrlLength}},
                       .translations = kRadioTranslations,
                       .load =
