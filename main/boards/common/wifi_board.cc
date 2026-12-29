@@ -219,7 +219,11 @@ void WifiBoard::EnterWifiConfigMode() {
 
     if (state == kDeviceStateSpeaking || state == kDeviceStateNotifying ||
         state == kDeviceStateListening || state == kDeviceStateIdle ||
-        state == kDeviceStateOfflineListening || state == kDeviceStateActivating) {
+        state == kDeviceStateOfflineListening || state == kDeviceStateRadio ||
+        state == kDeviceStateActivating) {
+        if (state == kDeviceStateRadio) {
+            app.StopRadio();
+        }
         // Reset protocol (close audio channel, reset protocol)
         Application::GetInstance().ResetProtocol();
 

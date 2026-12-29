@@ -19,6 +19,9 @@ const LocalAsr::CommandDef LocalAsr::kCommands[] = {
     {kCmdBatteryLevel, "hai you duo shao dian", "还有多少电"},
     {kCmdTimer5Min, "dao ji shi wu fen zhong", "倒计时五分钟"},
     {kCmdTimerCancel, "qu xiao dao ji shi", "取消倒计时"},
+    {kCmdRadioPlay, "da kai shou yin ji", "打开收音机"},
+    {kCmdRadioNext, "huan ge tai", "换个台"},
+    {kCmdRadioStop, "guan bi shou yin ji", "关闭收音机"},
 };
 
 const int LocalAsr::kCommandCount = sizeof(kCommands) / sizeof(kCommands[0]);

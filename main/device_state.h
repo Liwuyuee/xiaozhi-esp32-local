@@ -14,6 +14,7 @@ enum DeviceState {
     kDeviceStateActivating,
     kDeviceStateAudioTesting,
     kDeviceStateOfflineListening,
+    kDeviceStateRadio,
     kDeviceStateFatalError
 };
 

@@ -184,6 +184,10 @@ private:
                 ExitWifiConfigModeToOffline();
                 return;
             }
+            if (app.GetDeviceState() == kDeviceStateRadio) {
+                app.NextRadioStation();
+                return;
+            }
             app.RequestLocalCommand();
         });
 #endif

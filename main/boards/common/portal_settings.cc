@@ -109,6 +109,16 @@ constexpr Translation kOtaTranslations[] = {
     {"zh-TW", "ota_url.label", "自定義 OTA 位址"},
     {"zh-TW", "ota_url.invalid", "請輸入 HTTP(S) 位址（最多 255 位元組），或留空。"},
 };
+constexpr Translation kRadioTranslations[] = {
+    {"zh-CN", "title", "网络收音机"},
+    {"zh-CN", "radio_url.label", "自定义电台地址"},
+    {"zh-CN", "radio_url.help", "填写 HTTP(S) MP3 直播流地址，留空则使用内置电台。"},
+    {"zh-CN", "radio_url.invalid", "请输入有效的 HTTP(S) 地址（最多 255 字节），或留空。"},
+    {"zh-TW", "title", "網路收音機"},
+    {"zh-TW", "radio_url.label", "自訂電台位址"},
+    {"zh-TW", "radio_url.help", "填寫 HTTP(S) MP3 直播串流位址，留空則使用內建電台。"},
+    {"zh-TW", "radio_url.invalid", "請輸入有效的 HTTP(S) 位址（最多 255 位元組），或留空。"},
+};
 constexpr Translation kSleepTranslations[] = {
     {"ar-SA", "title", "وضع السكون"},
     {"ar-SA", "enabled.label", "وضع السكون"},
@@ -450,6 +460,28 @@ SaveResult SaveOta(const Values& values) {
     return StorageError(result);
 }
 
+SaveResult SaveRadio(const Values& values) {
+    const auto entry = values.find("radio_url");
+    if (entry == values.end()) {
+        return {};
+    }
+    const auto& url = std::get<std::string>(entry->second);
+    if (!Ota::IsValidUrl(url)) {
+        return {"radio_url", "Enter a valid HTTP(S) URL, or leave this blank.",
+                "radio_url.invalid"};
+    }
+    nvs_handle_t nvs;
+    auto result = nvs_open("wifi", NVS_READWRITE, &nvs);
+    if (result == ESP_OK) {
+        result = nvs_set_str(nvs, "radio_url", url.c_str());
+        if (result == ESP_OK) {
+            result = nvs_commit(nvs);
+        }
+        nvs_close(nvs);
+    }
+    return StorageError(result);
+}
+
 Value ReadMinutes(Settings& settings, const char* key) {
     const auto value = settings.GetInt(key, -1);
     if (value >= 0 && value <= 1440) {
@@ -508,62 +540,101 @@ SaveResult SaveSleep(const Values& submitted) {
 
 std::vector<wifi_config::Group> MakeXiaozhiPortalSettings() {
     using namespace wifi_config;
-    return {
-        {.id = "ota",
-         .title = "OTA",
-         .fields = {{.id = "ota_url", .label = "Custom OTA URL",
-                     .help = "Leave blank to use the default OTA server.",
-                     .max_length = Ota::kMaxUrlLength}},
-         .translations = kOtaTranslations,
-         .load = [] {
-             Settings settings("wifi", false);
-             auto url = settings.GetString("ota_url");
-             if (!Ota::IsValidUrl(url)) {
-                 url.clear();
-             }
-             return Values{{"ota_url", std::move(url)}};
-         },
-         .save = SaveOta},
-        {.id = "sleep",
-         .title = "Sleep mode",
-         .help = "Leave a timer blank to use the board default. Enter 0 to disable that timer.",
-         .fields = {
-             {.id = "enabled", .type = FieldType::Boolean, .label = "Sleep mode"},
-             {.id = "dim", .type = FieldType::Integer, .label = "Screen dim after", .unit = "min",
-              .min = 0, .max = 1440, .enabled_by = "enabled"},
-             {.id = "off", .type = FieldType::Integer, .label = "Power off after", .unit = "min",
-              .min = 0, .max = 1440, .enabled_by = "enabled"},
-         },
-         .translations = kSleepTranslations,
-         .load = LoadSleep,
-         .save = SaveSleep},
-        {.id = "tavily",
-         .title = "Tavily",
-         .fields = {{.id = "api_key",
-                     .label = "Tavily API Key",
-                     .help = "Enter a key to enable Tavily search. Clear the key to disable it.",
-                     .max_length = McpTools::kTavilyApiKeyMaxLength,
-                     .clearable = true}},
-         .translations = kTavilyTranslations,
-         .load =
-             [] {
-                 const bool configured = McpTools::HasTavilyApiKey();
-                 return Values{{"api_key", std::string(configured ? kApiKeyPlaceholder : "")}};
-             },
-         .save = SaveTavilyKey},
-        {.id = "firecrawl",
-         .title = "Firecrawl",
-         .fields = {{.id = "api_key",
-                     .label = "Firecrawl API Key",
-                     .help = "Enter a key to enable Firecrawl search. Clear the key to disable it.",
-                     .max_length = McpTools::kFirecrawlApiKeyMaxLength,
-                     .clearable = true}},
-         .translations = kFirecrawlTranslations,
-         .load =
-             [] {
-                 const bool configured = McpTools::HasFirecrawlApiKey();
-                 return Values{{"api_key", std::string(configured ? kApiKeyPlaceholder : "")}};
-             },
-         .save = SaveFirecrawlKey},
-    };
+    std::vector<Group> groups;
+    groups.reserve(5);
+    groups.push_back({.id = "ota",
+                      .title = "OTA",
+                      .fields = {{.id = "ota_url",
+                                  .label = "Custom OTA URL",
+                                  .help = "Leave blank to use the default OTA server.",
+                                  .max_length = Ota::kMaxUrlLength}},
+                      .translations = kOtaTranslations,
+                      .load =
+                          [] {
+                              Settings settings("wifi", false);
+                              auto url = settings.GetString("ota_url");
+                              if (!Ota::IsValidUrl(url)) {
+                                  url.clear();
+                              }
+                              return Values{{"ota_url", std::move(url)}};
+                          },
+                      .save = SaveOta});
+    groups.push_back({.id = "sleep",
+                      .title = "Sleep mode",
+                      .help = "Leave a timer blank to use the board default. Enter 0 to disable "
+                              "that timer.",
+                      .fields =
+                          {
+                              {.id = "enabled",
+                               .type = FieldType::Boolean,
+                               .label = "Sleep mode"},
+                              {.id = "dim",
+                               .type = FieldType::Integer,
+                               .label = "Screen dim after",
+                               .unit = "min",
+                               .min = 0,
+                               .max = 1440,
+                               .enabled_by = "enabled"},
+                              {.id = "off",
+                               .type = FieldType::Integer,
+                               .label = "Power off after",
+                               .unit = "min",
+                               .min = 0,
+                               .max = 1440,
+                               .enabled_by = "enabled"},
+                          },
+                      .translations = kSleepTranslations,
+                      .load = LoadSleep,
+                      .save = SaveSleep});
+    groups.push_back({.id = "tavily",
+                      .title = "Tavily",
+                      .fields = {{.id = "api_key",
+                                  .label = "Tavily API Key",
+                                  .help = "Enter a key to enable Tavily search. Clear the key to "
+                                          "disable it.",
+                                  .max_length = McpTools::kTavilyApiKeyMaxLength,
+                                  .clearable = true}},
+                      .translations = kTavilyTranslations,
+                      .load =
+                          [] {
+                              const bool configured = McpTools::HasTavilyApiKey();
+                              return Values{
+                                  {"api_key", std::string(configured ? kApiKeyPlaceholder : "")}};
+                          },
+                      .save = SaveTavilyKey});
+    groups.push_back({.id = "firecrawl",
+                      .title = "Firecrawl",
+                      .fields = {{.id = "api_key",
+                                  .label = "Firecrawl API Key",
+                                  .help = "Enter a key to enable Firecrawl search. Clear the key "
+                                          "to disable it.",
+                                  .max_length = McpTools::kFirecrawlApiKeyMaxLength,
+                                  .clearable = true}},
+                      .translations = kFirecrawlTranslations,
+                      .load =
+                          [] {
+                              const bool configured = McpTools::HasFirecrawlApiKey();
+                              return Values{
+                                  {"api_key", std::string(configured ? kApiKeyPlaceholder : "")}};
+                          },
+                      .save = SaveFirecrawlKey});
+    groups.push_back({.id = "radio",
+                      .title = "Internet radio",
+                      .fields = {{.id = "radio_url",
+                                  .label = "Custom Radio Stream URL",
+                                  .help = "Enter an HTTP(S) MP3 stream URL, or leave blank for "
+                                          "built-in stations.",
+                                  .max_length = Ota::kMaxUrlLength}},
+                      .translations = kRadioTranslations,
+                      .load =
+                          [] {
+                              Settings settings("wifi", false);
+                              auto url = settings.GetString("radio_url");
+                              if (!Ota::IsValidUrl(url)) {
+                                  url.clear();
+                              }
+                              return Values{{"radio_url", std::move(url)}};
+                          },
+                      .save = SaveRadio});
+    return groups;
 }

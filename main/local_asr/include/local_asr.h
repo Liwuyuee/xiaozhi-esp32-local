@@ -20,6 +20,9 @@ public:
         kCmdBatteryLevel = 10,
         kCmdTimer5Min = 11,
         kCmdTimerCancel = 12,
+        kCmdRadioPlay = 13,
+        kCmdRadioNext = 14,
+        kCmdRadioStop = 15,
     };
 
     struct CommandDef {

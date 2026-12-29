@@ -19,6 +19,7 @@ static const char* const STATE_STRINGS[] = {
     "activating",
     "audio_testing",
     "offline_listening",
+    "radio",
     "fatal_error",
     "invalid_state"
 };
@@ -75,6 +76,7 @@ bool DeviceStateMachine::IsValidTransition(DeviceState from, DeviceState to) con
         case kDeviceStateIdle:
             // Can go to connecting, listening (manual mode), speaking, activating, upgrading, or wifi configuring
             return to == kDeviceStateOfflineListening ||
+                   to == kDeviceStateRadio ||
                    to == kDeviceStateConnecting ||
                    to == kDeviceStateListening ||
                    to == kDeviceStateSpeaking ||
@@ -99,6 +101,13 @@ bool DeviceStateMachine::IsValidTransition(DeviceState from, DeviceState to) con
                    to == kDeviceStateIdle;
 
         case kDeviceStateOfflineListening:
+            return to == kDeviceStateIdle ||
+                   to == kDeviceStateRadio;
+
+        case kDeviceStateRadio:
+            return to == kDeviceStateIdle ||
+                   to == kDeviceStateWifiConfiguring;
+
         case kDeviceStateNotifying:
             return to == kDeviceStateIdle;
 

@@ -20,6 +20,7 @@
 #include "device_state.h"
 #include "device_state_machine.h"
 #include "notify/notify_player.h"
+#include "radio/radio_player.h"
 
 // Main event bits
 #define MAIN_EVENT_SCHEDULE             (1 << 0)
@@ -114,6 +115,13 @@ public:
      */
     void StopListening();
 
+    bool StartRadio(int index = -1);
+    bool StartRadioUrl(const std::string& name, const std::string& url);
+    bool NextRadioStation();
+    void StopRadio();
+    bool IsRadioPlaying() const { return GetDeviceState() == kDeviceStateRadio; }
+    std::string GetRadioStatusJson() const;
+
     void Reboot();
     void WakeWordInvoke(const std::string& wake_word);
     bool UpgradeFirmware(const std::string& url, const std::string& version = "");
@@ -149,6 +157,7 @@ private:
     std::string startup_wake_word_hint_message_;
     AudioService audio_service_;
     NotifyPlayer notify_player_;
+    RadioPlayer radio_player_;
     uint32_t notification_playback_id_ = 0;
     std::unique_ptr<Ota> ota_;
 

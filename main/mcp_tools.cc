@@ -542,4 +542,37 @@ void McpServer::AddUserOnlyTools() {
                         settings.SetString("download_url", url);
                         return true;
                     });
+
+    AddTool("self.radio.play",
+            "Play Wi-Fi internet radio (built-in HTTP MP3 station by index, or a custom MP3 stream "
+            "url).",
+            PropertyList({Property("index", kPropertyTypeInteger, -1, -1, 16),
+                          Property("url", kPropertyTypeString, ""),
+                          Property("name", kPropertyTypeString, "")}),
+            [](const PropertyList& properties) -> ToolResult {
+                auto& app = Application::GetInstance();
+                auto url = properties["url"].value<std::string>();
+                auto name = properties["name"].value<std::string>();
+                int index = properties["index"].value<int>();
+                bool ok = !url.empty() ? app.StartRadioUrl(name, url) : app.StartRadio(index);
+                if (!ok) {
+                    return std::unexpected("Failed to start radio (check network or URL)");
+                }
+                return app.GetRadioStatusJson();
+            });
+
+    AddTool("self.radio.next", "Switch to the next Wi-Fi internet radio station.", PropertyList(),
+            [](const PropertyList&) -> ToolResult {
+                auto& app = Application::GetInstance();
+                if (!app.NextRadioStation()) {
+                    return std::unexpected("Failed to switch radio station");
+                }
+                return app.GetRadioStatusJson();
+            });
+
+    AddTool("self.radio.stop", "Stop Wi-Fi internet radio playback.", PropertyList(),
+            [](const PropertyList&) -> ReturnValue {
+                Application::GetInstance().StopRadio();
+                return true;
+            });
 }

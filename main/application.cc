@@ -22,7 +22,7 @@
 
 #define TAG "Application"
 
-Application::Application() : notify_player_(audio_service_) {
+Application::Application() : notify_player_(audio_service_), radio_player_(audio_service_) {
     event_group_ = xEventGroupCreate();
 
 #if CONFIG_USE_DEVICE_AEC && CONFIG_USE_SERVER_AEC
@@ -49,6 +49,7 @@ Application::Application() : notify_player_(audio_service_) {
 }
 
 Application::~Application() {
+    radio_player_.Stop();
     notify_player_.Stop();
     if (clock_timer_handle_ != nullptr) {
         esp_timer_stop(clock_timer_handle_);
@@ -386,6 +387,10 @@ void Application::HandleNetworkDisconnectedEvent() {
     network_connected_ = false;
     // Close current conversation when network disconnected
     auto state = GetDeviceState();
+    if (state == kDeviceStateRadio) {
+        StopRadio();
+        Board::GetInstance().GetDisplay()->ShowNotification("网络断开，收音机已暂停");
+    }
     if (state == kDeviceStateNotifying) {
         StopNotification();
     }
@@ -957,6 +962,11 @@ void Application::StopListening() { xEventGroupSetBits(event_group_, MAIN_EVENT_
 void Application::HandleToggleChatEvent() {
     auto state = GetDeviceState();
 
+    if (state == kDeviceStateRadio) {
+        StopRadio();
+        return;
+    }
+
     if (state == kDeviceStateNotifying) {
         StopNotification();
         state = kDeviceStateIdle;
@@ -1241,6 +1251,32 @@ void Application::FinishLocalCommand(int id) {
             handled = true;
             break;
         }
+        case LocalAsr::kCmdRadioPlay: {
+            if (!network_connected_) {
+                local_result_ = "未联网，无法打开收音机";
+            } else {
+                local_result_ = "正在打开收音机";
+                Schedule([this]() { StartRadio(); });
+                handled = true;
+            }
+            break;
+        }
+        case LocalAsr::kCmdRadioNext: {
+            if (!network_connected_) {
+                local_result_ = "未联网，无法换台";
+            } else {
+                local_result_ = "正在换台";
+                Schedule([this]() { NextRadioStation(); });
+                handled = true;
+            }
+            break;
+        }
+        case LocalAsr::kCmdRadioStop: {
+            radio_player_.Stop();
+            local_result_ = "已关闭收音机";
+            handled = true;
+            break;
+        }
         case LocalAsr::kTimeout:
             if (local_asr_followup_) {
                 local_result_.clear();
@@ -1360,6 +1396,23 @@ void Application::HandleStopListeningEvent() {
 }
 
 void Application::HandleWakeWordDetectedEvent() {
+    if (GetDeviceState() == kDeviceStateRadio) {
+        auto wake_word = audio_service_.GetLastWakeWord();
+        ESP_LOGI(TAG, "Wake word interrupting radio: %s", wake_word.c_str());
+        StopRadio();
+#if CONFIG_LOCAL_ASR_ENABLE
+        if (!network_connected_ || !protocol_) {
+            if (!SetDeviceState(kDeviceStateOfflineListening)) {
+                audio_service_.EnableWakeWordDetection(true);
+            }
+            return;
+        }
+#endif
+        if (protocol_) {
+            BeginWakeWordInvoke(wake_word);
+        }
+        return;
+    }
 #if CONFIG_LOCAL_ASR_ENABLE
     if (GetDeviceState() == kDeviceStateIdle && (!network_connected_ || !protocol_)) {
         auto wake_word = audio_service_.GetLastWakeWord();
@@ -1544,6 +1597,14 @@ void Application::HandleStateChangedEvent() {
             break;
         case kDeviceStateSpeaking:
             display->SetStatus(Lang::Strings::SPEAKING);
+            break;
+        case kDeviceStateRadio:
+            display->SetStatus("收音机");
+            display->SetChatMessage("system",
+                                    (std::string("正在播放: ") + radio_player_.GetCurrentName())
+                                        .c_str());
+            audio_service_.EnableVoiceProcessing(false);
+            audio_service_.EnableWakeWordDetection(audio_service_.IsAfeWakeWord());
             break;
         case kDeviceStateNotifying:
             display->SetStatus(Lang::Strings::SPEAKING);
@@ -1734,6 +1795,147 @@ void Application::HandleNotificationFinished(uint32_t playback_id, bool success)
     ESP_LOGI(TAG, "Notification playback %lu %s", static_cast<unsigned long>(playback_id),
              success ? "completed" : "failed");
     StopNotification();
+}
+
+bool Application::StartRadio(int index) {
+    if (!network_connected_) {
+        Board::GetInstance().GetDisplay()->ShowNotification("未联网，无法打开收音机");
+        return false;
+    }
+    auto state = GetDeviceState();
+    if (state == kDeviceStateNotifying) {
+        StopNotification();
+    } else if (state == kDeviceStateSpeaking || state == kDeviceStateListening) {
+        if (state == kDeviceStateSpeaking) {
+            AbortSpeaking(kAbortReasonNone);
+        }
+        if (protocol_) {
+            protocol_->CloseAudioChannel();
+        }
+        SetDeviceState(kDeviceStateIdle);
+    } else if (state == kDeviceStateOfflineListening) {
+        SetDeviceState(kDeviceStateIdle);
+    } else if (state != kDeviceStateIdle && state != kDeviceStateRadio) {
+        return false;
+    }
+    if (state == kDeviceStateRadio) {
+        radio_player_.Stop(400);
+        SetDeviceState(kDeviceStateIdle);
+    }
+    auto& board = Board::GetInstance();
+    board.SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
+    audio_service_.EnableVoiceProcessing(false);
+    audio_service_.EnableWakeWordDetection(audio_service_.IsAfeWakeWord());
+    auto on_error = [this](const std::string& reason) {
+        Schedule([this, reason]() {
+            if (GetDeviceState() == kDeviceStateRadio) {
+                StopRadio();
+                Board::GetInstance().GetDisplay()->ShowNotification(reason);
+                audio_service_.PlaySound(Lang::Sounds::OGG_EXCLAMATION);
+            }
+        });
+    };
+    if (!radio_player_.StartStation(index, std::move(on_error))) {
+        board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+        Board::GetInstance().GetDisplay()->ShowNotification("电台启动失败");
+        return false;
+    }
+    last_error_message_.clear();
+    if (!SetDeviceState(kDeviceStateRadio)) {
+        radio_player_.Stop(400);
+        board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+        return false;
+    }
+    auto display = board.GetDisplay();
+    display->ShowNotification(std::string("电台: ") + radio_player_.GetCurrentName());
+    return true;
+}
+
+bool Application::StartRadioUrl(const std::string& name, const std::string& url) {
+    if (!network_connected_) {
+        Board::GetInstance().GetDisplay()->ShowNotification("未联网，无法打开收音机");
+        return false;
+    }
+    auto state = GetDeviceState();
+    if (state == kDeviceStateNotifying) {
+        StopNotification();
+    } else if (state == kDeviceStateSpeaking || state == kDeviceStateListening) {
+        if (state == kDeviceStateSpeaking) {
+            AbortSpeaking(kAbortReasonNone);
+        }
+        if (protocol_) {
+            protocol_->CloseAudioChannel();
+        }
+        SetDeviceState(kDeviceStateIdle);
+    } else if (state == kDeviceStateOfflineListening || state == kDeviceStateRadio) {
+        if (state == kDeviceStateRadio) {
+            radio_player_.Stop(400);
+        }
+        SetDeviceState(kDeviceStateIdle);
+    } else if (state != kDeviceStateIdle) {
+        return false;
+    }
+    auto& board = Board::GetInstance();
+    board.SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
+    audio_service_.EnableVoiceProcessing(false);
+    audio_service_.EnableWakeWordDetection(audio_service_.IsAfeWakeWord());
+    auto on_error = [this](const std::string& reason) {
+        Schedule([this, reason]() {
+            if (GetDeviceState() == kDeviceStateRadio) {
+                StopRadio();
+                Board::GetInstance().GetDisplay()->ShowNotification(reason);
+                audio_service_.PlaySound(Lang::Sounds::OGG_EXCLAMATION);
+            }
+        });
+    };
+    if (!radio_player_.StartCustomUrl(name, url, std::move(on_error))) {
+        board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+        Board::GetInstance().GetDisplay()->ShowNotification("电台地址无效或启动失败");
+        return false;
+    }
+    last_error_message_.clear();
+    if (!SetDeviceState(kDeviceStateRadio)) {
+        radio_player_.Stop(400);
+        board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+        return false;
+    }
+    Board::GetInstance().GetDisplay()->ShowNotification(std::string("电台: ") +
+                                                        radio_player_.GetCurrentName());
+    return true;
+}
+
+bool Application::NextRadioStation() {
+    if (!network_connected_) {
+        Board::GetInstance().GetDisplay()->ShowNotification("未联网，无法换台");
+        return false;
+    }
+    auto stations = radio_player_.GetStations();
+    if (stations.empty()) {
+        return false;
+    }
+    int next = (radio_player_.GetCurrentIndex() + 1) % static_cast<int>(stations.size());
+    return StartRadio(next);
+}
+
+void Application::StopRadio() {
+    const bool was_radio = (GetDeviceState() == kDeviceStateRadio);
+    radio_player_.Stop(400);
+    if (was_radio) {
+        Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+        SetDeviceState(kDeviceStateIdle);
+    }
+}
+
+std::string Application::GetRadioStatusJson() const {
+    CJsonUniquePtr root(cJSON_CreateObject());
+    cJSON_AddBoolToObject(root.get(), "playing", IsRadioPlaying());
+    cJSON_AddNumberToObject(root.get(), "index", radio_player_.GetCurrentIndex());
+    cJSON_AddStringToObject(root.get(), "name", radio_player_.GetCurrentName().c_str());
+    cJSON_AddStringToObject(root.get(), "url", radio_player_.GetCurrentUrl().c_str());
+    cJSON_AddNumberToObject(root.get(), "decoded_frames",
+                          static_cast<double>(radio_player_.GetDecodedFrames()));
+    CJsonStringUniquePtr out(cJSON_PrintUnformatted(root.get()));
+    return out ? std::string(out.get()) : "{}";
 }
 
 void Application::Schedule(std::function<void()>&& callback) {
