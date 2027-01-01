@@ -350,7 +350,7 @@ class McpServerTest(unittest.TestCase):
                         [](const PropertyList&) -> ToolResult { return true; });
                 }
                 if (mode == "tavily" || mode == "tavily-boot" || mode == "firecrawl" ||
-                    mode == "firecrawl-boot") {
+                    mode == "firecrawl-boot" || mode == "radio") {
                     if (mode == "tavily-boot") saved_tavily_key = "tvly-host-test";
                     if (mode == "firecrawl-boot") saved_firecrawl_key = "fc-host-test";
                     server.AddCommonTools();
@@ -803,7 +803,7 @@ class McpServerTest(unittest.TestCase):
             self.call(3, "self.radio.next", {}),
             self.call(4, "self.radio.stop", {}),
             self.modern(5, "tools/call", {"name": "self.radio.play", "arguments": {"url": "ftp://bad"}}),
-        ])
+        ], mode="radio")
         self.assertEqual(json.loads(play_idx["result"]["content"][0]["text"]),
                          {"playing": True, "index": 4})
         self.assertEqual(json.loads(play_url["result"]["content"][0]["text"]),
