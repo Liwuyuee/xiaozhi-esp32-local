@@ -350,10 +350,13 @@ class McpServerTest(unittest.TestCase):
                         [](const PropertyList&) -> ToolResult { return true; });
                 }
                 if (mode == "tavily" || mode == "tavily-boot" || mode == "firecrawl" ||
-                    mode == "firecrawl-boot" || mode == "radio") {
+                    mode == "firecrawl-boot") {
                     if (mode == "tavily-boot") saved_tavily_key = "tvly-host-test";
                     if (mode == "firecrawl-boot") saved_firecrawl_key = "fc-host-test";
                     server.AddCommonTools();
+                }
+                if (mode == "radio") {
+                    server.AddUserOnlyTools();
                 }
                 McpServer::ResponseSender sender;
                 if (argc > 1 && std::string(argv[1]) == "custom-sender") {
