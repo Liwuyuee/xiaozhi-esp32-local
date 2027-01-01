@@ -73,6 +73,8 @@ private:
         bool InitRingBuffer(size_t capacity);
         size_t WriteRing(const uint8_t* data, size_t len);
         size_t ReadRing(uint8_t* dst, size_t max_len, size_t min_start_bytes);
+        void SignalCancel();
+        void SignalEof();
         void NotifyError(const std::string& reason);
     };
 

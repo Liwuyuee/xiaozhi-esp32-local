@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'main/mcp_server.*'
+      - 'main/mcp_tools.*'
       - 'main/cjson_utils.h'
       - 'main/boards/common/press_to_talk_mcp_tool.*'
       - 'scripts/tests/test_mcp_server.py'
@@ -11,6 +12,7 @@ on:
   pull_request:
     paths:
       - 'main/mcp_server.*'
+      - 'main/mcp_tools.*'
       - 'main/cjson_utils.h'
       - 'main/boards/common/press_to_talk_mcp_tool.*'
       - 'scripts/tests/test_mcp_server.py'

@@ -60,6 +60,35 @@ class McpServerTest(unittest.TestCase):
                     }
                     void Reboot() { std::abort(); }
                     bool UpgradeFirmware(const std::string&) { std::abort(); }
+                    bool radio_playing = false;
+                    int radio_index = 0;
+                    std::string radio_name;
+                    std::string radio_url;
+                    bool StartRadio(int index) {
+                        if (index > 11) return false;
+                        radio_playing = true;
+                        radio_index = index < 0 ? 0 : index;
+                        radio_name = "station";
+                        radio_url = "http://example.test/stream";
+                        return true;
+                    }
+                    bool StartRadioUrl(const std::string& name, const std::string& url) {
+                        if (url.rfind("http", 0) != 0) return false;
+                        radio_playing = true;
+                        radio_name = name;
+                        radio_url = url;
+                        return true;
+                    }
+                    bool NextRadioStation() {
+                        radio_index = (radio_index + 1) % 12;
+                        radio_playing = true;
+                        return true;
+                    }
+                    void StopRadio() { radio_playing = false; }
+                    std::string GetRadioStatusJson() const {
+                        return std::string("{\"playing\":") + (radio_playing ? "true" : "false") +
+                               ",\"index\":" + std::to_string(radio_index) + "}";
+                    }
                 };
                 class Settings {
                 public:
@@ -766,6 +795,23 @@ class McpServerTest(unittest.TestCase):
             self.assertEqual(response["error"]["code"], -32602)
         response, = self.responses([self.modern(1, params={"cursor": "oversize"})], mode="oversize")
         self.assertEqual(response["error"]["code"], -32603)
+
+    def test_radio_tools(self):
+        play_idx, play_url, nxt, stop, bad_url = self.responses([
+            self.call(1, "self.radio.play", {"index": 4}),
+            self.call(2, "self.radio.play", {"url": "http://example.test/custom.mp3", "name": "demo"}),
+            self.call(3, "self.radio.next", {}),
+            self.call(4, "self.radio.stop", {}),
+            self.modern(5, "tools/call", {"name": "self.radio.play", "arguments": {"url": "ftp://bad"}}),
+        ])
+        self.assertEqual(json.loads(play_idx["result"]["content"][0]["text"]),
+                         {"playing": True, "index": 4})
+        self.assertEqual(json.loads(play_url["result"]["content"][0]["text"]),
+                         {"playing": True, "index": 4})
+        self.assertEqual(json.loads(nxt["result"]["content"][0]["text"]),
+                         {"playing": True, "index": 5})
+        self.assertEqual(stop["result"]["content"][0]["text"], "true")
+        self.assertTrue(bad_url["result"]["isError"])
 
 
 if __name__ == "__main__":

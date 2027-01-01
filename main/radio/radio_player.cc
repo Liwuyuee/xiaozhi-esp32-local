@@ -29,12 +29,14 @@ constexpr size_t kPrebufferBytes = 12 * 1024;
 constexpr size_t kHttpChunkSize = 2048;
 constexpr size_t kDecodeStagingSize = 4096;
 constexpr size_t kInitialPcmBufferBytes = 8192;
+constexpr size_t kMaxPcmBufferBytes = 64 * 1024;
 constexpr size_t kMaxPlaylistBytes = 16 * 1024;
 constexpr size_t kMaxSeenSegments = 24;
 constexpr int kHttpTimeoutMs = 8000;
 constexpr int kSegmentTimeoutMs = 6000;
 constexpr int kMaxRedirects = 3;
 constexpr int kMaxPlaylistErrors = 3;
+constexpr int kMaxHttpStreamRetries = 2;
 constexpr uint32_t kHttpTaskStackSize = 6144;
 constexpr uint32_t kDecodeTaskStackSize = 8192;
 constexpr UBaseType_t kHttpTaskPriority = 2;
@@ -411,6 +413,18 @@ size_t RadioPlayer::Session::ReadRing(uint8_t* dst, size_t max_len, size_t min_s
     return to_copy;
 }
 
+void RadioPlayer::Session::SignalCancel() {
+    std::lock_guard<std::mutex> lock(buf_mutex);
+    cancelled.store(true);
+    buf_cv.notify_all();
+}
+
+void RadioPlayer::Session::SignalEof() {
+    std::lock_guard<std::mutex> lock(buf_mutex);
+    eof.store(true);
+    buf_cv.notify_all();
+}
+
 void RadioPlayer::Session::NotifyError(const std::string& reason) {
     if (cancelled.load() || error_reported.exchange(true)) {
         return;
@@ -513,8 +527,7 @@ void RadioPlayer::Stop(int wait_ms) {
     if (!old_session) {
         return;
     }
-    old_session->cancelled.store(true);
-    old_session->buf_cv.notify_all();
+    old_session->SignalCancel();
     audio_service_.ResetDecoder();
 
     int waited = 0;
@@ -599,8 +612,7 @@ void RadioPlayer::RunHttpTask(std::shared_ptr<Session> session) {
     auto network = Board::GetInstance().GetNetwork();
     if (!network) {
         session->http_failed.store(true);
-        session->eof.store(true);
-        session->buf_cv.notify_all();
+        session->SignalEof();
         session->NotifyError("网络不可用");
         session->active_tasks.fetch_sub(1);
         return;
@@ -610,8 +622,7 @@ void RadioPlayer::RunHttpTask(std::shared_ptr<Session> session) {
         if (failed) {
             session->http_failed.store(true);
         }
-        session->eof.store(true);
-        session->buf_cv.notify_all();
+        session->SignalEof();
         if (msg != nullptr) {
             session->NotifyError(msg);
         }
@@ -620,22 +631,43 @@ void RadioPlayer::RunHttpTask(std::shared_ptr<Session> session) {
 
     const bool url_is_hls = IsM3u8Url(session->url);
     if (!url_is_hls) {
-        std::string final_url;
-        std::string content_type;
-        auto http = OpenHttpWithRedirects(network, session->url, kHttpTimeoutMs, session->cancelled,
-                                          final_url, content_type);
-        if (!http) {
-            finish_http(true, "电台连接失败");
-            return;
-        }
-        std::string ct_lower = ToLowerCopy(content_type);
-        if (ct_lower.find("mpegurl") == std::string::npos) {
+        std::vector<uint8_t> chunk(kHttpChunkSize);
+        bool ever_received = false;
+        int retries = 0;
+        bool switched_to_hls = false;
+
+        while (!session->cancelled.load()) {
+            std::string final_url;
+            std::string content_type;
+            auto http = OpenHttpWithRedirects(network, session->url, kHttpTimeoutMs,
+                                              session->cancelled, final_url, content_type);
+            if (!http) {
+                if (ever_received && retries < kMaxHttpStreamRetries && !session->cancelled.load()) {
+                    ++retries;
+                    ESP_LOGW(TAG, "Radio HTTP reconnect %d/%d after open failure", retries,
+                             kMaxHttpStreamRetries);
+                    SleepCancelable(1500, session->cancelled);
+                    continue;
+                }
+                finish_http(true, "电台连接失败");
+                return;
+            }
+            std::string ct_lower = ToLowerCopy(content_type);
+            if (ct_lower.find("mpegurl") != std::string::npos) {
+                // Server returned a playlist even without .m3u8 extension.
+                http->Close();
+                switched_to_hls = true;
+                break;
+            }
+
+            session->http_failed.store(false);
             int hint = DetectCodecFromUrlOrContentType(final_url, content_type);
             if (hint != kCodecAuto) {
                 session->codec_hint.store(hint);
             }
             ESP_LOGI(TAG, "Radio HTTP connected (%s, hint=%d)", content_type.c_str(), hint);
-            std::vector<uint8_t> chunk(kHttpChunkSize);
+            bool stream_error = false;
+            size_t attempt_bytes = 0;
             while (!session->cancelled.load()) {
                 auto read_res = http->Read(reinterpret_cast<char*>(chunk.data()), chunk.size());
                 if (!read_res) {
@@ -643,6 +675,7 @@ void RadioPlayer::RunHttpTask(std::shared_ptr<Session> session) {
                         ESP_LOGW(TAG, "Radio HTTP read error: %s",
                                  read_res.error().ToString().c_str());
                         session->http_failed.store(true);
+                        stream_error = true;
                     }
                     break;
                 }
@@ -650,17 +683,31 @@ void RadioPlayer::RunHttpTask(std::shared_ptr<Session> session) {
                     ESP_LOGI(TAG, "Radio HTTP stream ended");
                     break;
                 }
+                ever_received = true;
+                attempt_bytes += static_cast<size_t>(*read_res);
                 if (session->WriteRing(chunk.data(), static_cast<size_t>(*read_res)) == 0 &&
                     session->cancelled.load()) {
                     break;
                 }
             }
             http->Close();
+            http.reset();
+
+            if (!session->cancelled.load() && (stream_error || attempt_bytes > 0) &&
+                ever_received && retries < kMaxHttpStreamRetries) {
+                ++retries;
+                ESP_LOGW(TAG, "Radio HTTP stream interrupted, reconnect %d/%d", retries,
+                         kMaxHttpStreamRetries);
+                SleepCancelable(1500, session->cancelled);
+                continue;
+            }
+            finish_http(stream_error, nullptr);
+            return;
+        }
+        if (!switched_to_hls) {
             finish_http(false, nullptr);
             return;
         }
-        // Server returned a playlist even without .m3u8 extension.
-        http->Close();
     }
 
     // HLS (.m3u8) live polling loop.
@@ -846,8 +893,7 @@ void RadioPlayer::RunDecodeTask(std::shared_ptr<Session> session) {
             }
             decoder = OpenSimpleDecoder(hint);
             if (decoder == nullptr) {
-                session->cancelled.store(true);
-                session->buf_cv.notify_all();
+                session->SignalCancel();
                 session->NotifyError("解码器初始化失败");
                 break;
             }
@@ -879,6 +925,13 @@ void RadioPlayer::RunDecodeTask(std::shared_ptr<Session> session) {
 
         auto ret = esp_audio_simple_dec_process(decoder, &raw, &out);
         if (ret == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && out.needed_size > pcm_buf.size()) {
+            if (out.needed_size > kMaxPcmBufferBytes) {
+                ESP_LOGE(TAG, "Radio decoded frame too large: %lu bytes",
+                         static_cast<unsigned long>(out.needed_size));
+                session->SignalCancel();
+                session->NotifyError("电台帧异常");
+                break;
+            }
             pcm_buf.resize(out.needed_size);
             continue;
         }
@@ -898,6 +951,9 @@ void RadioPlayer::RunDecodeTask(std::shared_ptr<Session> session) {
             const int channels = info.channel > 0 ? info.channel : 1;
             const size_t total_samples = out.decoded_size / sizeof(int16_t);
             const size_t mono_samples = total_samples / static_cast<size_t>(channels);
+            if (mono_samples == 0) {
+                continue;
+            }
             const int16_t* src = reinterpret_cast<const int16_t*>(pcm_buf.data());
 
             std::vector<int16_t> mono(mono_samples);
@@ -941,10 +997,14 @@ void RadioPlayer::RunDecodeTask(std::shared_ptr<Session> session) {
                     esp_ae_rate_cvt_get_max_out_sample_num(resampler, mono.size(), &max_out);
                     std::vector<int16_t> resampled(max_out);
                     uint32_t actual = max_out;
-                    esp_ae_rate_cvt_process(resampler, reinterpret_cast<esp_ae_sample_t>(mono.data()),
-                                            mono.size(),
-                                            reinterpret_cast<esp_ae_sample_t>(resampled.data()),
-                                            &actual);
+                    if (esp_ae_rate_cvt_process(
+                            resampler, reinterpret_cast<esp_ae_sample_t>(mono.data()), mono.size(),
+                            reinterpret_cast<esp_ae_sample_t>(resampled.data()),
+                            &actual) != ESP_OK ||
+                        actual > max_out) {
+                        ESP_LOGW(TAG, "Radio resampler process failed, skipping frame");
+                        continue;
+                    }
                     resampled.resize(actual);
                     mono = std::move(resampled);
                 }
@@ -970,6 +1030,7 @@ void RadioPlayer::RunDecodeTask(std::shared_ptr<Session> session) {
             if (consecutive_errors > 300) {
                 ESP_LOGE(TAG, "Too many radio decode errors (%lu), stopping",
                          static_cast<unsigned long>(consecutive_errors));
+                session->SignalCancel();
                 session->NotifyError("电台解码失败");
                 break;
             }
