@@ -176,9 +176,9 @@ $env:CMAKE_NINJA_FORCE_RESPONSE_FILE = 'ON'
 
 | 分支 | 状态 | 用途 |
 | :--- | :--- | :--- |
-| [`feat/k2-offline-assistant-2.6`](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-offline-assistant-2.6) | 推荐最新 | 离线助手 v2 + 断网优先待机 + 12 台网络电台 |
+| [`feat/k2-offline-assistant-2.6`](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-offline-assistant-2.6) | 默认 / 推荐最新 | 离线助手 v2 + 断网优先待机 + 12 台网络电台 |
 | [`feat/k2-local-asr-2.6`](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-local-asr-2.6) | 保留基线 | 早期 3 指令 2.6.0 离线语音稳定版 |
-| [`master`](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/master) | 主页文档 | 同步新版 README，保留历史源码 |
+| [`master`](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/master) | 历史存档 | 保留早期 v2.2.2 源码与新版 README |
 
 <div align="center">
 
