@@ -7,7 +7,7 @@
 <p>
   <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-offline-assistant-2.6/main/boards/icecat/icecat-k2"><img src="https://img.shields.io/badge/ESP32--S3-ICECAT_K2-2563EB?style=flat-square" alt="ESP32-S3 ICECAT K2" /></a>
   <a href="https://github.com/espressif/esp-idf/tree/release/v6.1"><img src="https://img.shields.io/badge/ESP--IDF-6.1-0EA5E9?style=flat-square" alt="ESP-IDF 6.1" /></a>
-  <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/releases/tag/v2.6.0-k2-offline-radio-v2"><img src="https://img.shields.io/badge/Release-v2.6.0--k2--offline--radio--v2-10B981?style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/releases/tag/v2.6.0-k2-offline-radio-v3"><img src="https://img.shields.io/badge/Release-v2.6.0--k2--offline--radio--v3-10B981?style=flat-square" alt="Release" /></a>
   <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/blob/feat/k2-offline-assistant-2.6/main/local_asr/local_asr.cc"><img src="https://img.shields.io/badge/MultiNet7-15_Commands-8B5CF6?style=flat-square" alt="MultiNet7 15 Commands" /></a>
   <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/blob/feat/k2-offline-assistant-2.6/main/radio/radio_player.cc"><img src="https://img.shields.io/badge/Radio-12_Stations_HLS%2FAAC%2FMP3-F59E0B?style=flat-square" alt="12 Radio Stations" /></a>
   <a href="https://github.com/Liwuyuee/xiaozhi-esp32-local/blob/feat/k2-offline-assistant-2.6/LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
@@ -28,7 +28,7 @@
 </div>
 
 > [!TIP]
-> **推荐使用 [K2 2.6 离线助手 + 网络电台实测版](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-offline-assistant-2.6)**（可直接下载 [Release 预编译固件](https://github.com/Liwuyuee/xiaozhi-esp32-local/releases/tag/v2.6.0-k2-offline-radio-v2)）。旧版 2.6.0 离线基线保留在 [`feat/k2-local-asr-2.6`](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-local-asr-2.6)，当前 `master` 保留早期代码，旧版接线与构建说明见 [历史文档](https://github.com/Liwuyuee/xiaozhi-esp32-local/blob/e1569fcfeb9e0f6c8b2b5b94ce562f051ff142d5/README.md)。
+> **推荐使用 [K2 2.6 离线助手 + 网络电台实测版](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-offline-assistant-2.6)**（可直接下载 [Release 预编译固件](https://github.com/Liwuyuee/xiaozhi-esp32-local/releases/tag/v2.6.0-k2-offline-radio-v3)）。旧版 2.6.0 离线基线保留在 [`feat/k2-local-asr-2.6`](https://github.com/Liwuyuee/xiaozhi-esp32-local/tree/feat/k2-local-asr-2.6)，当前 `master` 保留早期代码，旧版接线与构建说明见 [历史文档](https://github.com/Liwuyuee/xiaozhi-esp32-local/blob/e1569fcfeb9e0f6c8b2b5b94ce562f051ff142d5/README.md)。
 
 ## 核心特性
 
@@ -49,8 +49,8 @@
       原生支持 HLS <code>.m3u8</code> / MPEG-TS / ADTS AAC / MP3，内置央广、香港凤凰、广东、深圳与轻电音；支持语音、MCP 工具和配网页自定义 URL；唤醒词可安全停台并无缝切入对话。
     </td>
     <td width="50%" valign="top">
-      <strong>🛡️ 上游 2.6.1 稳定性同步</strong><br /><br />
-      合入 7 项已合并上游修复（<code>#2534</code>–<code>#2558</code>），覆盖音频、MCP、WebSocket、OTA 与通知播放，完整保留设备端 AEC、NSNET2 降噪与实时插话能力。
+      <strong>🛡️ 上游 11 项稳定性同步 & 电台加固</strong><br /><br />
+      合入 11 项已合并上游修复（<code>#2534</code>–<code>#2582</code>），覆盖唤醒编码缓冲泄漏、MultiNet 边界防护、空分区下载守卫与 WebSocket 握手复位；并加固收音机断线自动重连、帧缓冲上限与同步取消。
     </td>
   </tr>
 </table>
@@ -125,14 +125,14 @@ flowchart LR
 
 ### 方式一：下载预编译固件（推荐）
 
-已有 2.6.0 分区与 `assets` 资源（`0x800000`）的 ICECAT K2，可直接从 [Releases](https://github.com/Liwuyuee/xiaozhi-esp32-local/releases/tag/v2.6.0-k2-offline-radio-v2) 下载 `K2-2.6-offline-radio-v2.bin`，仅刷写应用分区 `ota_0`（保留 Wi-Fi 配网与现有资源）：
+已有 2.6.0 分区与 `assets` 资源（`0x800000`）的 ICECAT K2，可直接从 [Releases](https://github.com/Liwuyuee/xiaozhi-esp32-local/releases/tag/v2.6.0-k2-offline-radio-v3) 下载 `K2-2.6-offline-radio-v3.bin`，仅刷写应用分区 `ota_0`（保留 Wi-Fi 配网与现有资源）：
 
 ```sh
-python -m esptool --chip esp32s3 -p COM3 -b 460800 write-flash 0x20000 K2-2.6-offline-radio-v2.bin
+python -m esptool --chip esp32s3 -p COM3 -b 460800 write-flash 0x20000 K2-2.6-offline-radio-v3.bin
 ```
 
-- **大小**：`3,337,824` bytes（`ota_0` 剩余 19% / 772 KB）
-- **SHA-256**：`05A73036ADD0FB81AD540A0906259C32689594221C9C91EDA3F6EB8C3CD80689`
+- **大小**：`3,338,992` bytes（`ota_0` 剩余 19.1% / 771 KB）
+- **SHA-256**：`10C2AE3652DB4D7C1CAD2D5EC474A28D69649A73301909A9C6237A99FEB5037E`
 
 ### 方式二：从源码完整构建
 
@@ -164,14 +164,14 @@ $env:CMAKE_NINJA_FORCE_RESPONSE_FILE = 'ON'
 
 | 指标 | 实测结果 | 说明 |
 | :--- | :--- | :--- |
-| 冷启动 Wi-Fi 连接 | `2.63 s` | 干净最终固件 |
-| 启动至进入 `idle` | `3.79 s` | 含音频 / 相机 / AEC / NSNET2 初始化 |
-| MultiNet7 预加载 | `1271 ms` | 后台异步加载 15 条中文指令 |
+| 冷启动 Wi-Fi 连接 | `2.64 s` | `v3` 干净启动实测 |
+| 启动至进入 `idle` | `3.88 s` | 含音频 / 相机 / AEC / NSNET2 初始化 |
+| MultiNet7 预加载 | `1274 ms` | 后台异步加载 15 条中文指令 |
 | HLS TS / AAC 起播 | `0.19 – 0.27 s` | 中国之声 / 凤凰资讯 / 广东珠江经济 |
 | 唤醒词安全打断 | `~60 ms` | 电台播放中说「你好小智」切回云端对话 |
-| 待机内部 SRAM | `97.1 KB` 空闲 / `90.7 KB` 最低 | 启用 AEC + NSNET2 + 15 条离线词 |
+| 待机内部 SRAM | `97.2 KB` 空闲 / `90.7 KB` 最低 | 启用 AEC + NSNET2 + 15 条离线词（13 s） |
 | 电台并发最低 SRAM | `68.0 KB` | HLS 播放 + 唤醒词打断压测 |
-| `ota_0` 分区余量 | `19%`（`772 KB`） | `K2-2.6-offline-radio-v2.bin` |
+| `ota_0` 分区余量 | `19.1%`（`771 KB`） | `K2-2.6-offline-radio-v3.bin` |
 
 ### 分支说明
 
